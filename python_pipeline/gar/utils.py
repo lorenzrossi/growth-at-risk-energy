@@ -9,19 +9,26 @@ import pandas as pd
 
 
 def net_increase(P: np.ndarray, n_months: int = 12) -> np.ndarray:
-    """Hamilton (2003) net price increase on the 100*log scale.
+    """Hamilton net price increase on the 100*log scale.
 
-    NI[t] = max(0, 100*log(P[t]) - max(100*log(P[t-12:t])))
+    NI[t] = max(0, p[t] - max(p[t-n_months], ..., p[t-1])),  p = 100*log(P)
 
-    Single canonical construction for both NGPI and NOPI. ``P`` must be
+    i.e. the percentage by which the current price exceeds its maximum over
+    the previous ``n_months`` months (12 as in Hamilton, 1996, JME; Hamilton,
+    2003, JoE, uses 36). Single canonical construction for both NGPI and
+    NOPI, identical to netIncrease.m in the MATLAB code. ``P`` must be
     strictly positive PRICE LEVELS (not logs, not differences).
+
+    The first ``n_months`` observations have no complete look-back window and
+    are NaN (not 0), so they drop out of estimation instead of entering as
+    artificial "no shock" observations.
     """
     P = np.asarray(P, dtype=float)
     if np.any(P[~np.isnan(P)] <= 0):
         raise ValueError("P must contain strictly positive price levels.")
     logP = 100.0 * np.log(P)
     n = len(logP)
-    NI = np.zeros(n)
+    NI = np.full(n, np.nan)
     for t in range(n_months, n):
         NI[t] = max(0.0, logP[t] - np.nanmax(logP[t - n_months:t]))
     return NI

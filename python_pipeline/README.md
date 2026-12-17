@@ -8,10 +8,11 @@ spec-specific caches, quantile-crossing rearrangement with a count, explicit
 date joins, fixed seed).
 
 **Validation status: the numerical core has been executed and verified against
-the project data** — `validate_core.py` passes 8/8 checks (correlations, NGPI
-construction, aggregate Q05 NGPI coefficients at h = 1/12, Germany energy Q95
-at h = 12, point-vs-average target equivalence, and a skew-t
-fit-and-recover round trip).
+the project data** — `validate_core.py` passes 12/12 checks (correlations, NGPI
+construction and its 12-month NaN burn-in, aggregate Q05 NGPI coefficients at
+h = 1/12, Germany energy Q95 at h = 12, point-vs-average target equivalence, a
+skew-t fit-and-recover round trip, analytical skew-t moments vs numerical
+integration, NaN moments for ν ≤ 4, and the ex-2020 pair count).
 
 ## Setup
 
@@ -75,3 +76,9 @@ columns (including the corrupted `NGPI` column from the old MATLAB
   than the MATLAB 3-parameter search.
 - Inference: moving-block bootstrap (Künsch 1989), block max(12, h),
   bands ±1 SE (68%) and ±1.96 SE (95%).
+- NGPI/NOPI: `net_increase(P)` = Hamilton net increase of p = 100·log(P)
+  over the previous 12 months; the first 12 values are NaN, not 0.
+- Ex-2020: `qr_direct(..., exclude=year == 2020)` drops the (t, t+h) pairs
+  that touch 2020 on the full calendar (no splicing across the gap).
+- Moments: `skewt_moments` (analytical cumulants, NaN when ν ≤ k); ES and
+  Longrise by the midpoint rule, step 0.001.

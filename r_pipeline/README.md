@@ -80,8 +80,13 @@ IP and price levels — precomputed columns in the CSVs (including the corrupted
   Both are supported by the same engine; state in the text which is used where.
 - **Inference.** Moving-block bootstrap, block length max(12, h), n_boot
   replications; SEs are bootstrap SDs, bands ±1 SE (68%) and ±1.96 SE (95%).
-- **NGPI/NOPI.** `net_increase(P)` on price levels, internally 100·log —
-  everywhere, no exceptions.
+- **NGPI/NOPI.** `net_increase(P)` on price levels: p = 100·log(P), then
+  Hamilton's net increase over the previous 12 months — everywhere, no
+  exceptions. The first 12 values are `NA` (no complete look-back window).
+- **Ex-2020.** `qr_direct(..., exclude = year == 2020)` drops the (t, t+h)
+  pairs that touch 2020 on the full calendar (no splicing across the gap).
+- **Moments / ES.** `skewt_moments()` gives analytical mean, variance,
+  skewness, kurtosis, `NA` when ν ≤ k; ES/Longrise use the midpoint rule.
 - **Skew-t.** `fit_skewt_quantiles` matches the 7 quantiles
   (5/10/25/50/75/90/95) by L-BFGS-B over (ξ, ω, α), profiling over integer
   ν ∈ 2…20; crossed quantiles are rearranged and counted (`n_crossed`).
@@ -90,12 +95,13 @@ IP and price levels — precomputed columns in the CSVs (including the corrupted
 
 ## Status / testing
 
-Written and reviewed offline (R could not be installed in the sandbox used to
-prepare this port — no root, CRAN blocked). The algorithms were validated
-numerically against the project CSVs in Python during the code review;
-`validate_core.R` re-runs those exact checks in R (correlations, NGPI
-construction, aggregate Q05 NGPI coefficients at h = 1/12, Germany energy Q95
-at h = 12, point-vs-average equivalence at h = 1). **Run `validate_core.R`
+`validate_core.R` passes 11/11 checks under R 4 with quantreg and sn
+(correlations, NGPI construction and 12-month NA burn-in, aggregate Q05 NGPI
+coefficients at h = 1/12, Germany energy Q95 at h = 12, point-vs-average
+equivalence at h = 1, analytical skew-t kurtosis vs numerical integration,
+NA moments for ν ≤ 4, ex-2020 pair count). Stages 00–02 and 04 also ran end
+to end with reduced settings; stage 03 (skew-t fits) is slow and was only
+tested on a few rows. **Run `validate_core.R`
 first**; if all checks pass, the numerical core is confirmed on your machine.
 Expect to touch small things on first `run_all.R` (typos, a ggplot warning) —
 the structure is sound but it has not executed end-to-end.

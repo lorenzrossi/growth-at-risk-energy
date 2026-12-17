@@ -51,6 +51,34 @@ fit_skewt_quantiles <- function(q_targ, taus,
   best
 }
 
+#' Mean, variance, skewness and (raw, non-excess) kurtosis of the
+#' Azzalini-Capitanio skew-t from its analytical cumulants (same formulas as
+#' azzalini/skt_cumulants.m in the MATLAB code). The k-th moment exists only
+#' for nu > k; moments that do not exist are NA.
+skewt_moments <- function(xi, omega, alpha, nu) {
+  delta <- alpha / sqrt(1 + alpha^2)
+  out <- c(mean = NA_real_, variance = NA_real_, skewness = NA_real_,
+           kurtosis = NA_real_)
+  if (nu <= 1) return(out)
+  mu <- delta * sqrt(nu / pi) * exp(lgamma((nu - 1) / 2) - lgamma(nu / 2))
+  out[1] <- xi + omega * mu
+  if (nu > 2) {
+    k2 <- nu / (nu - 2) - mu^2
+    out[2] <- omega^2 * k2
+  }
+  if (nu > 3) {
+    k3 <- mu * (nu * (3 - delta^2) / (nu - 3) - 3 * nu / (nu - 2) + 2 * mu^2)
+    out[3] <- k3 / k2^1.5
+  }
+  if (nu > 4) {
+    k4 <- (3 * nu^2 / ((nu - 2) * (nu - 4))
+           - 4 * mu^2 * nu * (3 - delta^2) / (nu - 3)
+           + 6 * mu^2 * nu / (nu - 2) - 3 * mu^4) - 3 * k2^2
+    out[4] <- k4 / k2^2 + 3
+  }
+  out
+}
+
 #' Step 2: fit skew-t distributions to each row of a matrix of conditional
 #' quantiles; compute densities, moments, entropy, GaR and ES/Longrise.
 #'
@@ -85,7 +113,10 @@ step2_match <- function(YQ, yq_unc, taus,
   gar <- rep(NA_real_, Tn)   # Growth-at-Risk (alpha_es quantile of fitted dist.)
   n_crossed <- 0L
 
-  p_grid <- seq(0.01, alpha_es, by = 0.01)   # for ES integral (delta1 = 0.01)
+  # ES_a = (1/a) * int_0^a Q(p) dp by the midpoint rule, step 0.001 (the old
+  # right-endpoint sum on 0.01..0.05 skipped (0, 0.01) and was biased to zero)
+  d1 <- 0.001
+  p_grid <- seq(d1 / 2, alpha_es, by = d1)
 
   for (t in seq_len(Tn)) {
     q_targ <- YQ[t, ]
@@ -99,11 +130,9 @@ step2_match <- function(YQ, yq_unc, taus,
     PST[t, ] <- d
     QST[t, ] <- sn::qst(taus, xi = ft$xi, omega = ft$omega, alpha = ft$alpha, nu = ft$nu)
 
-    m1 <- sum(yy * d * delta)
-    v  <- sum((yy - m1)^2 * d * delta)
-    mom[t, ] <- c(m1, v,
-                  sum((yy - m1)^3 * d * delta) / v^1.5,
-                  sum((yy - m1)^4 * d * delta) / v^2)
+    # analytical moments; NA where they do not exist (nu <= k), instead of
+    # sums over the truncated grid yy
+    mom[t, ] <- skewt_moments(ft$xi, ft$omega, ft$alpha, ft$nu)
 
     med <- QST[t, jq50]
     lg <- log(d) - log(p_unc)

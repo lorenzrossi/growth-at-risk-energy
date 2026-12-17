@@ -18,6 +18,12 @@
 #' @param n_boot   bootstrap replications (0 = none)
 #' @param block_length NULL -> max(12, h) per horizon
 #' @param var_names names for the X columns (for output labelling)
+#' @param exclude  NULL or logical vector (length of y) of dates to leave out,
+#'   e.g. calendar 2020. A (conditioning t, target t+h) pair is dropped when
+#'   any date it uses is excluded: t and t+h for the point target, t and
+#'   t+1..t+h for the average target. Pass the FULL series with `exclude`
+#'   rather than deleting rows first: deleting rows and then shifting by h
+#'   would pair Dec-2019 regressors with 2021 outcomes.
 #' @return list with one element per horizon: coef (k x ntau), se (k x ntau),
 #'   ols (k), ols_se (k), yq (T x ntau fitted quantiles, aligned so row t is
 #'   the fitted quantile of the target dated t; first h rows NA), boot
@@ -27,7 +33,7 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
                       include_lag_y = TRUE,
                       target = c("point", "average"),
                       n_boot = 0, block_length = NULL,
-                      var_names = NULL) {
+                      var_names = NULL, exclude = NULL) {
   target <- match.arg(target)
   stopifnot(requireNamespace("quantreg", quietly = TRUE))
   n <- length(y)
@@ -66,6 +72,16 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
     yh <- yt[(h + 1):n]
     Zh <- Z[1:(n - h), , drop = FALSE]
     ok <- stats::complete.cases(yh, Zh)
+    if (!is.null(exclude)) {
+      ex <- as.logical(exclude)
+      stopifnot(length(ex) == n)
+      bad <- if (target == "point") {
+        ex[1:(n - h)] | ex[(h + 1):n]
+      } else {
+        vapply(1:(n - h), function(t) any(ex[t:(t + h)]), logical(1))
+      }
+      ok <- ok & !bad
+    }
     yh <- yh[ok]; Zh <- Zh[ok, , drop = FALSE]
     nh <- length(yh)
 

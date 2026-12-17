@@ -20,7 +20,17 @@ python_pipeline/   Python implementation (statsmodels + scipy + matplotlib)
 The two pipelines are functionally equivalent and share the same input CSVs
 (bundled in each `input/` folder) and the same conventions:
 
-- one canonical NGPI/NOPI construction (100·log scale, `net_increase`);
+- one canonical NGPI/NOPI construction, identical to `netIncrease.m` in the
+  MATLAB code: p = 100·log(P) of the price level, then Hamilton's net
+  increase NI_t = max(0, p_t − max(p_{t−1}, …, p_{t−12})). The first 12
+  months have no complete look-back window and are missing (not 0), so
+  2004 drops out of every NGPI/NOPI regression;
+- ex-2020 robustness keeps the calendar intact and drops every (t, t+h)
+  pair that touches 2020 (`exclude =` in `qr_direct`), instead of deleting
+  the 2020 rows and splicing Dec-2019 regressors onto 2021 outcomes;
+- skew-t moments from the analytical cumulants, reported only where they
+  exist (ν > k for the k-th moment); ES and Longrise by the midpoint rule
+  (step 0.001);
 - direct-projection quantile regressions at horizons 1–12, τ = 0.05…0.95,
   with either the single-month target (coefficient figures) or the
   Adrian-et-al. h-month-average target (density/GaR results);

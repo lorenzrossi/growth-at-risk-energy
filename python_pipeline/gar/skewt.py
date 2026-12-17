@@ -59,6 +59,33 @@ def skewt_ppf(p, xi, omega, alpha, nu):
     return xi + omega * _STD.ppf(p, alpha, nu)
 
 
+def skewt_moments(xi, omega, alpha, nu):
+    """Mean, variance, skewness and (raw, non-excess) kurtosis of the
+    Azzalini-Capitanio skew-t, from its analytical cumulants (same formulas
+    as azzalini/skt_cumulants.m). The k-th moment exists only for nu > k;
+    moments that do not exist are returned as NaN.
+    """
+    from scipy.special import gammaln
+    delta = alpha / np.sqrt(1.0 + alpha ** 2)
+    mu = delta * np.sqrt(nu / np.pi) * np.exp(gammaln((nu - 1) / 2) - gammaln(nu / 2))
+    out = np.full(4, np.nan)
+    if nu <= 1:
+        return out
+    out[0] = xi + omega * mu
+    if nu > 2:
+        k2 = nu / (nu - 2) - mu ** 2
+        out[1] = omega ** 2 * k2
+    if nu > 3:
+        k3 = mu * (nu * (3 - delta ** 2) / (nu - 3) - 3 * nu / (nu - 2) + 2 * mu ** 2)
+        out[2] = k3 / k2 ** 1.5
+    if nu > 4:
+        k4 = (3 * nu ** 2 / ((nu - 2) * (nu - 4))
+              - 4 * mu ** 2 * nu * (3 - delta ** 2) / (nu - 3)
+              + 6 * mu ** 2 * nu / (nu - 2) - 3 * mu ** 4) - 3 * k2 ** 2
+        out[3] = k4 / k2 ** 2 + 3.0
+    return out
+
+
 def fit_skewt_quantiles(q_targ: np.ndarray, taus: np.ndarray,
                         q_match=(0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95),
                         nu_grid=range(2, 21)) -> dict:
@@ -116,7 +143,11 @@ def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
     Tn, ntau = YQ.shape
     delta = yy[1] - yy[0]
     jq50 = int(np.argmin(np.abs(taus - 0.5)))
-    p_grid = np.arange(0.01, alpha_es + 1e-12, 0.01)   # ES integral, delta1=0.01
+    # ES_a = (1/a) * int_0^a Q(p) dp by the midpoint rule, step 0.001 (the
+    # old right-endpoint sum on 0.01..0.05 skipped (0, 0.01) and was biased
+    # towards zero)
+    d1 = 0.001
+    p_grid = np.arange(d1 / 2, alpha_es, d1)
 
     un = fit_skewt_quantiles(yq_unc, taus)
     p_unc = skewt_pdf(yy, un["xi"], un["omega"], un["alpha"], un["nu"])
@@ -145,11 +176,9 @@ def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
         out["PST"][t] = d
         out["QST"][t] = skewt_ppf(taus, xi, om, al, nu)
 
-        m1 = np.sum(yy * d) * delta
-        v = np.sum((yy - m1) ** 2 * d) * delta
-        out["moments"][t] = [m1, v,
-                             np.sum((yy - m1) ** 3 * d) * delta / v ** 1.5,
-                             np.sum((yy - m1) ** 4 * d) * delta / v ** 2]
+        # analytical moments; NaN where they do not exist (nu <= k), instead
+        # of sums over the truncated grid yy
+        out["moments"][t] = skewt_moments(xi, om, al, nu)
 
         med = out["QST"][t, jq50]
         with np.errstate(divide="ignore", invalid="ignore"):

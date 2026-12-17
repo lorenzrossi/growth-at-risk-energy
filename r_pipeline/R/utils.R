@@ -1,19 +1,26 @@
 # utils.R -- shared utilities for the GaR project (R port)
 # Replaces: netIncrease.m, blockBootIdx.m, printpdf.m
 
-#' Hamilton (2003) net price increase on the 100*log scale.
-#' Single canonical construction for both NGPI and NOPI.
+#' Hamilton net price increase on the 100*log scale:
+#' NI[t] = max(0, p[t] - max(p[t-n_months], ..., p[t-1])), p = 100*log(P),
+#' i.e. the percentage by which the current price exceeds its maximum over
+#' the previous n_months months (12 as in Hamilton, 1996; Hamilton, 2003,
+#' uses 36). Single canonical construction for both NGPI and NOPI, identical
+#' to netIncrease.m in the MATLAB code.
 #'
 #' @param P numeric vector of PRICE LEVELS (not logs, not differences)
-#' @param n_months trailing window (default 12)
-#' @return numeric vector, zero for the first n_months observations
+#' @param n_months look-back window (default 12)
+#' @return numeric vector, NA for the first n_months observations (no
+#'   complete look-back window), so they drop out of estimation instead of
+#'   entering as artificial zeros
 net_increase <- function(P, n_months = 12L) {
   if (any(P <= 0, na.rm = TRUE)) stop("P must contain strictly positive price levels.")
   logP <- 100 * log(P)
   n <- length(logP)
-  NI <- numeric(n)
+  # first n_months values have no complete look-back window: NA, not 0
+  NI <- rep(NA_real_, n)
   for (t in (n_months + 1L):n) {
-    NI[t] <- max(0, logP[t] - max(logP[(t - n_months):(t - 1L)]))
+    NI[t] <- max(0, logP[t] - max(logP[(t - n_months):(t - 1L)], na.rm = TRUE))
   }
   NI
 }

@@ -166,20 +166,25 @@ def stage_04_subsample(dl):
     for ds, (key, tau_show) in datasets.items():
         d = dl[key]
         yr = np.asarray(pd.DatetimeIndex(d["Time"]).year)
-        masks = {"full": np.ones(len(d), bool),
-                 "pre2020": yr <= 2019,
-                 "ex2020": yr != 2020}
+        # each sample = (rows kept, dates excluded from (t, t+h) pairs)
+        masks = {"full": (np.ones(len(d), bool), None),
+                 "pre2020": (yr <= 2019, None),
+                 "ex2020": (np.ones(len(d), bool), yr == 2020)}
         for var, label in SPECS[:3]:
             if var not in d.columns:
                 continue
             tabs = []
-            for mn, mask in masks.items():
+            for mn, (mask, excl) in masks.items():
                 dd = d.loc[mask].reset_index(drop=True)
+                ok = (dd["Diff_IP"].notna() & dd[var].notna()).to_numpy()
                 y, x, _ = clean_xy(dd, var)
+                # ex-2020: keep the calendar intact and drop the (t, t+h)
+                # pairs that touch 2020, so no pair spans the gap
+                ex = None if excl is None else np.asarray(excl)[mask][ok]
                 res = qr_direct(y, x, horizons=CFG["horizons"],
                                 taus=CFG["taus"], include_lag_y=True,
                                 target="point", n_boot=CFG["n_boot"],
-                                seed=CFG["seed"],
+                                seed=CFG["seed"], exclude=ex,
                                 var_names=["Intercept", var, "Diff_IP_lag"])
                 t = coef_table(res, var); t["sample"] = mn
                 tabs.append(t)

@@ -20,21 +20,26 @@ specs <- list(
 datasets <- c(aggregate = "aggregate")
 if ("EU27.energy" %in% names(dl)) datasets <- c(datasets, energy = "EU27.energy")
 
-fit_sample <- function(d, var, mask) {
+# mask: rows kept (a contiguous sample); excl: dates whose (t, t+h) pairs are
+# dropped while the calendar stays intact (ex-2020). Deleting the 2020 rows
+# instead would splice Dec-2019 regressors onto 2021 outcomes.
+fit_sample <- function(d, var, mask, excl = NULL) {
   ok <- stats::complete.cases(d$Diff_IP, d[[var]]) & mask
   y <- d$Diff_IP[ok]; x <- d[[var]][ok]
   qr_direct(y, matrix(x, dimnames = list(NULL, var)),
             horizons = cfg$horizons, taus = cfg$taus,
             include_lag_y = TRUE, target = "point", n_boot = cfg$n_boot,
-            var_names = c("Intercept", var, "Diff_IP_lag"))
+            var_names = c("Intercept", var, "Diff_IP_lag"),
+            exclude = if (is.null(excl)) NULL else excl[ok])
 }
 
 for (ds in names(datasets)) {
   d <- dl[[datasets[ds]]]
   yr <- as.integer(format(d$Time, "%Y"))
-  masks <- list(full = rep(TRUE, nrow(d)),
-                pre2020 = yr <= 2019,
-                ex2020 = yr != 2020)
+  all_rows <- rep(TRUE, nrow(d))
+  masks <- list(full    = list(rows = all_rows, excl = NULL),
+                pre2020 = list(rows = yr <= 2019, excl = NULL),
+                ex2020  = list(rows = all_rows, excl = yr == 2020))
   # for the energy sector the paper focuses on the upper tail
   taus_show <- if (ds == "energy") c(0.95) else c(0.05)
 
@@ -42,7 +47,7 @@ for (ds in names(datasets)) {
     if (!sp$var %in% names(d)) next
     tabs <- list()
     for (mn in names(masks)) {
-      res <- fit_sample(d, sp$var, masks[[mn]])
+      res <- fit_sample(d, sp$var, masks[[mn]]$rows, masks[[mn]]$excl)
       tt <- coef_table(res, sp$var); tt$sample <- mn
       tabs[[mn]] <- tt
     }

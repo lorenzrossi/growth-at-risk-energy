@@ -26,7 +26,8 @@ def qr_direct(y, X=None, horizons=range(1, 13),
               taus=np.arange(0.05, 0.951, 0.05),
               include_lag_y: bool = True, target: str = "point",
               n_boot: int = 0, block_length: int | None = None,
-              var_names=None, seed: int | None = None) -> dict:
+              var_names=None, seed: int | None = None,
+              exclude=None) -> dict:
     """For each horizon h, regress the target at t+h on conditioning
     variables at t.
 
@@ -37,6 +38,13 @@ def qr_direct(y, X=None, horizons=range(1, 13),
                  "var_names", "target"}} where coef/se are (k x ntau) frames
     and yq is a (T x ntau) array of fitted quantiles aligned so row t is the
     fitted quantile of the target dated t (first h rows NaN).
+
+    exclude : optional boolean array (length T) of dates to leave out, e.g.
+        calendar 2020. A (conditioning t, target t+h) pair is dropped when any
+        date it uses is excluded: t and t+h for the point target, t and
+        t+1..t+h for the average target. Pass the FULL series with
+        ``exclude`` rather than deleting rows first: deleting rows and then
+        shifting by h would pair Dec-2019 regressors with 2021 outcomes.
     """
     assert target in ("point", "average")
     rng = np.random.default_rng(seed)
@@ -67,6 +75,14 @@ def qr_direct(y, X=None, horizons=range(1, 13),
         yh = yt[h:]
         Zh = Z[:-h]
         ok = np.isfinite(yh) & np.all(np.isfinite(Zh), axis=1)
+        if exclude is not None:
+            ex = np.asarray(exclude, dtype=bool)
+            if target == "point":
+                bad = ex[:-h] | ex[h:]
+            else:
+                win = np.lib.stride_tricks.sliding_window_view(ex, h + 1)
+                bad = win.any(axis=1)           # rows t..t+h
+            ok &= ~bad
         yh_f, Zh_f = yh[ok], Zh[ok]
         nh = len(yh_f)
 
