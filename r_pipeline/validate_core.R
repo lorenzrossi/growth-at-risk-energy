@@ -102,6 +102,17 @@ results <- c(results,
   check("Skew-t kurtosis undefined for nu = 4 (NA)",
         as.numeric(is.na(skewt_moments(0, 1, -1, 4)[["kurtosis"]])), 1, 0))
 
+## 6b. Skew-t round trip on all 19 quantiles, and Kelley skewness ---------
+q_true <- sn::qst(cfg$taus, xi = -0.5, omega = 2, alpha = -3, nu = 6)
+ft <- fit_skewt_quantiles(q_true, cfg$taus)
+m2 <- step2_match(matrix(q_true, 1), q_true, cfg$taus, verbose = FALSE)
+qa <- sn::qst(c(.05, .25, .5, .75, .95), xi = -0.5, omega = 2, alpha = -3, nu = 6)
+results <- c(results,
+  check("Skew-t round trip on all 19 quantiles: nu recovered", ft$nu, 6, 0),
+  check("Kelley skewness (Q95+Q05-2Q50)/(Q95-Q05) of the fit",
+        m2$quantile_measures[1, "kelley"],
+        (qa[5] + qa[1] - 2 * qa[3]) / (qa[5] - qa[1]), 1e-3))
+
 ## 7. Ex-2020: drop every (t, t+h) pair touching 2020, no splicing ---------
 yr <- as.integer(format(d$Time[okn], "%Y"))
 res_ex <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),

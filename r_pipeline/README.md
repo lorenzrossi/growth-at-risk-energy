@@ -85,21 +85,24 @@ IP and price levels — precomputed columns in the CSVs (including the corrupted
   exceptions. The first 12 values are `NA` (no complete look-back window).
 - **Ex-2020.** `qr_direct(..., exclude = year == 2020)` drops the (t, t+h)
   pairs that touch 2020 on the full calendar (no splicing across the gap).
-- **Moments / ES.** `skewt_moments()` gives analytical mean, variance,
-  skewness, kurtosis, `NA` when ν ≤ k; ES/Longrise use the midpoint rule.
-- **Skew-t.** `fit_skewt_quantiles` matches the 7 quantiles
-  (5/10/25/50/75/90/95) by L-BFGS-B over (ξ, ω, α), profiling over integer
+- **Shape measures.** `step2_match()$quantile_measures`: median, Q95 − Q05
+  range, IQR, Kelley skewness, tail weight; these are what to report.
+  `skewt_moments()` (analytical, `NA` when ν ≤ k) is kept for reference.
+  ES/Longrise use the midpoint rule.
+- **Skew-t.** `fit_skewt_quantiles` matches all 19 quantiles
+  (5, 10, …, 95) by L-BFGS-B over (ξ, ω, α), profiling over integer
   ν ∈ 2…20; crossed quantiles are rearranged and counted (`n_crossed`).
 - **Caches.** `data/cache/match_<SPEC>_<DATASET>_H<h>.rds` — unique per
   spec/dataset/horizon; the MATLAB filename-collision bug cannot recur.
 
 ## Status / testing
 
-`validate_core.R` passes 11/11 checks under R 4 with quantreg and sn
+`validate_core.R` passes 13/13 checks under R 4 with quantreg and sn
 (correlations, NGPI construction and 12-month NA burn-in, aggregate Q05 NGPI
 coefficients at h = 1/12, Germany energy Q95 at h = 12, point-vs-average
 equivalence at h = 1, analytical skew-t kurtosis vs numerical integration,
-NA moments for ν ≤ 4, ex-2020 pair count). Stages 00–02 and 04 also ran end
+NA moments for ν ≤ 4, skew-t round trip on 19 quantiles, Kelley skewness,
+ex-2020 pair count). Stages 00–02 and 04 also ran end
 to end with reduced settings; stage 03 (skew-t fits) is slow and was only
 tested on a few rows. **Run `validate_core.R`
 first**; if all checks pass, the numerical core is confirmed on your machine.

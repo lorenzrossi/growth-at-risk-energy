@@ -28,9 +28,14 @@ The two pipelines are functionally equivalent and share the same input CSVs
 - ex-2020 robustness keeps the calendar intact and drops every (t, t+h)
   pair that touches 2020 (`exclude =` in `qr_direct`), instead of deleting
   the 2020 rows and splicing Dec-2019 regressors onto 2021 outcomes;
-- skew-t moments from the analytical cumulants, reported only where they
-  exist (ν > k for the k-th moment); ES and Longrise by the midpoint rule
-  (step 0.001);
+- the skew-t is matched to all 19 estimated quantiles (5…95) by least
+  squares, with ν on the integer grid 2…20 (a floor is available only as a
+  robustness check);
+- the distribution is described by quantile-based measures that exist for
+  any ν: GaR, ES and Longrise (midpoint rule, step 0.001), the Q95 − Q05
+  range, Kelley skewness (Q95 + Q05 − 2·Q50)/(Q95 − Q05), tail weight
+  (Q95 − Q05)/(Q75 − Q25) and the ABG relative entropy. Moments come from the
+  analytical cumulants and are kept for reference only (missing when ν ≤ k);
 - direct-projection quantile regressions at horizons 1–12, τ = 0.05…0.95,
   with either the single-month target (coefficient figures) or the
   Adrian-et-al. h-month-average target (density/GaR results);
@@ -48,7 +53,7 @@ Python (validated end-to-end):
 ```sh
 cd python_pipeline
 pip install -r requirements.txt
-python validate_core.py     # must print 8/8 PASS
+python validate_core.py     # must print 14/14 PASS
 python run_all.py
 ```
 

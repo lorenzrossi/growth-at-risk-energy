@@ -48,9 +48,13 @@ for (ds in names(datasets)) {
 
     for (h in cfg$horizons_density) {
       cache <- file.path(cache_dir, sprintf("match_%s_%s_H%d.rds", sp_name, ds, h))
+      m <- NULL
       if (file.exists(cache) && cfg$use_cache) {
         m <- readRDS(cache)
-      } else {
+        # caches from before the quantile-based measures are recomputed
+        if (is.null(m$full$quantile_measures)) m <- NULL
+      }
+      if (is.null(m)) {
         r  <- res_main[[as.character(h)]]
         ri <- res_ip[[as.character(h)]]
         yq_unc <- stats::quantile(trailing_mean(y, h), cfg$taus, na.rm = TRUE)
@@ -87,7 +91,11 @@ for (ds in names(datasets)) {
       utils::write.csv(
         data.frame(Time = tm, GaR05 = m$full$gar,
                    ES = m$full$shortfall, Longrise = m$full$longrise,
-                   skew = m$full$moments[, "skewness"]),
+                   Median = m$full$quantile_measures[, "median"],
+                   Range_Q95_Q05 = m$full$quantile_measures[, "range"],
+                   KelleySkewness = m$full$quantile_measures[, "kelley"],
+                   TailWeight = m$full$quantile_measures[, "tail_weight"],
+                   nu = m$full$par[, "df"]),
         file.path(fig_dir, sprintf("GaR_%s_%s_H%d.csv", sp_name, ds, h)),
         row.names = FALSE)
 

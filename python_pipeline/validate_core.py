@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from gar import (build_datasets, qr_direct, fit_skewt_quantiles, skewt_ppf,
-                 skewt_pdf, skewt_moments)
+                 skewt_pdf, skewt_moments, step2_match)
 
 ROOT = Path(__file__).resolve().parent
 FILES = {
@@ -95,6 +95,13 @@ def main():
     q_fit = skewt_ppf(TAUS, ft["xi"], ft["omega"], ft["alpha"], ft["nu"])
     check("Skew-t round trip: max |q_fit - q_true|",
           float(np.max(np.abs(q_fit - q_true))), 0.0, 0.05)
+
+    check("Skew-t round trip on all 19 quantiles: nu recovered",
+          ft["nu"], true["nu"], 0.0)
+    m2 = step2_match(q_true[None, :], q_true, TAUS)
+    qa = skewt_ppf(np.array([0.05, 0.25, 0.5, 0.75, 0.95]), **true)
+    check("Kelley skewness (Q95+Q05-2Q50)/(Q95-Q05) of the fit",
+          m2["kelley"][0], (qa[4] + qa[0] - 2 * qa[2]) / (qa[4] - qa[0]), 1e-3)
 
     # 7. analytical skew-t moments vs numerical integration on a wide grid
     xg = np.linspace(-400, 400, 2_000_001)

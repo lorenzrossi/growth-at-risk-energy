@@ -87,9 +87,14 @@ def skewt_moments(xi, omega, alpha, nu):
 
 
 def fit_skewt_quantiles(q_targ: np.ndarray, taus: np.ndarray,
-                        q_match=(0.05, 0.10, 0.25, 0.50, 0.75, 0.90, 0.95),
-                        nu_grid=range(2, 21)) -> dict:
+                        q_match=None, nu_grid=range(2, 21)) -> dict:
     """Fit (xi, omega, alpha, nu) so the skew-t quantiles match q_targ.
+
+    q_match: quantile levels to match; None (default) = all of ``taus``
+    (5, 10, ..., 95 here). Matching the full set identifies nu much better
+    than 4-7 quantiles, where nu trades off against the scale.
+    nu_grid: integer grid for nu; a floor such as range(5, 21) distorts the
+    quantile fit, so use it only as a robustness check.
 
     Profiles over integer nu (as in the AER replication files); for each
     (alpha, nu) the optimal (xi, omega >= 0) is a linear LS fit of
@@ -103,6 +108,8 @@ def fit_skewt_quantiles(q_targ: np.ndarray, taus: np.ndarray,
     if crossed:
         q_targ = np.sort(q_targ)
 
+    if q_match is None:
+        q_match = taus
     sel = [int(np.argmin(np.abs(taus - q))) for q in q_match]
     p_sel = taus[sel]
     q_sel = q_targ[sel]
@@ -131,11 +138,19 @@ def fit_skewt_quantiles(q_targ: np.ndarray, taus: np.ndarray,
 
 def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
                 yy: np.ndarray | None = None, alpha_es: float = 0.05,
-                verbose: bool = False) -> dict:
+                verbose: bool = False, q_match=None,
+                nu_grid=range(2, 21)) -> dict:
     """Fit a skew-t to each row of conditional quantiles; compute densities,
-    quantiles, moments, entropy, GaR and Expected Shortfall / Longrise.
+    quantiles, entropy, GaR, Expected Shortfall / Longrise and the
+    quantile-based shape measures (which exist for every nu > 0):
 
-    Mirrors Step2match's Res struct. Rows containing NaN are skipped.
+      median, range = Q(1-a) - Q(a), iqr = Q75 - Q25,
+      kelley = (Q(1-a) + Q(a) - 2*Q50) / (Q(1-a) - Q(a))   (0 if symmetric),
+      tail_weight = (Q(1-a) - Q(a)) / (Q75 - Q25)          (2.44 for a normal)
+
+    with a = alpha_es. Moments are kept for reference only (NaN when they do
+    not exist). Mirrors Step2match_improved's Res struct. Rows containing NaN
+    are skipped.
     """
     if yy is None:
         yy = np.arange(-30.0, 30.0 + 1e-9, 0.02)
@@ -149,7 +164,7 @@ def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
     d1 = 0.001
     p_grid = np.arange(d1 / 2, alpha_es, d1)
 
-    un = fit_skewt_quantiles(yq_unc, taus)
+    un = fit_skewt_quantiles(yq_unc, taus, q_match, nu_grid)
     p_unc = skewt_pdf(yy, un["xi"], un["omega"], un["alpha"], un["nu"])
 
     out = {
@@ -158,13 +173,16 @@ def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
         "moments": np.full((Tn, 4), np.nan), "entropy": np.full((Tn, 2), np.nan),
         "shortfall": np.full(Tn, np.nan), "longrise": np.full(Tn, np.nan),
         "gar": np.full(Tn, np.nan), "n_crossed": 0, "unc": un, "taus": taus,
+        "median": np.full(Tn, np.nan), "range": np.full(Tn, np.nan),
+        "iqr": np.full(Tn, np.nan), "kelley": np.full(Tn, np.nan),
+        "tail_weight": np.full(Tn, np.nan),
     }
 
     for t in range(Tn):
         q_targ = YQ[t]
         if np.any(np.isnan(q_targ)):
             continue
-        ft = fit_skewt_quantiles(q_targ, taus)
+        ft = fit_skewt_quantiles(q_targ, taus, q_match, nu_grid)
         if not np.isfinite(ft["ssq"]):
             continue
         if ft["crossed"]:
@@ -176,8 +194,16 @@ def step2_match(YQ: np.ndarray, yq_unc: np.ndarray, taus: np.ndarray,
         out["PST"][t] = d
         out["QST"][t] = skewt_ppf(taus, xi, om, al, nu)
 
-        # analytical moments; NaN where they do not exist (nu <= k), instead
-        # of sums over the truncated grid yy
+        qa = skewt_ppf(np.array([alpha_es, 0.25, 0.5, 0.75, 1.0 - alpha_es]),
+                       xi, om, al, nu)
+        out["median"][t] = qa[2]
+        out["range"][t] = qa[4] - qa[0]
+        out["iqr"][t] = qa[3] - qa[1]
+        out["kelley"][t] = (qa[4] + qa[0] - 2.0 * qa[2]) / (qa[4] - qa[0])
+        out["tail_weight"][t] = (qa[4] - qa[0]) / (qa[3] - qa[1])
+
+        # analytical moments, for reference only; NaN where they do not
+        # exist (nu <= k)
         out["moments"][t] = skewt_moments(xi, om, al, nu)
 
         med = out["QST"][t, jq50]

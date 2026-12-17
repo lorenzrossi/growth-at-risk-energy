@@ -125,9 +125,12 @@ def stage_03_density(dl):
                               target="average")
             for h in CFG["horizons_density"]:
                 cache = CACHE / f"match_{var}_{ds}_H{h}.pkl"
+                m = None
                 if cache.exists() and CFG["use_cache"]:
                     m = pickle.loads(cache.read_bytes())
-                else:
+                    if "kelley" not in m["full"]:   # cache predates the
+                        m = None                    # quantile-based measures
+                if m is None:
                     yq_unc = np.nanquantile(trailing_mean(y, h), CFG["taus"])
                     m = {"full": step2_match(res_m[h]["yq"], yq_unc, CFG["taus"]),
                          "iponly": step2_match(res_i[h]["yq"], yq_unc, CFG["taus"])}
@@ -149,7 +152,11 @@ def stage_03_density(dl):
                 pd.DataFrame({"Time": tm, "GaR05": m["full"]["gar"],
                               "ES": m["full"]["shortfall"],
                               "Longrise": m["full"]["longrise"],
-                              "skew": m["full"]["moments"][:, 2]}
+                              "Median": m["full"]["median"],
+                              "Range_Q95_Q05": m["full"]["range"],
+                              "KelleySkewness": m["full"]["kelley"],
+                              "TailWeight": m["full"]["tail_weight"],
+                              "nu": m["full"]["par"][:, 3]}
                              ).to_csv(fig / f"GaR_{var}_{ds}_H{h}.csv",
                                       index=False)
                 print(f"03: {ds} / {var} h={h} done "
