@@ -667,7 +667,10 @@ for h = H
     %% Figure 14: Median, Interquartile Range, and 5 Percent Quantile
     % (a)/(b) Cross-Correlogram Mean and Q95 - Q05 range
     nLags = 24;
-    [XFC, Lags, Bounds] = crosscorr(ResMatch.MeanST((h + 1):end), ResMatch.RangeST((h + 1):end), 'NumLags', nLags);
+    % crosscorr returns NaN for every lag if any value is NaN (e.g. the
+    % NGPI/NOPI burn-in), so use the rows where both series are finite
+    [xA, xB] = finiteSpan(ResMatch.MeanST((h + 1):end), ResMatch.RangeST((h + 1):end));
+    [XFC, Lags, Bounds] = crosscorr(xA, xB, 'NumLags', nLags);
     % Determine significant/insignificant correlations
     ix = ((-nLags):nLags) + nLags + 1;
     ix_sig = ix((XFC >= Bounds(1)) | (XFC <= Bounds(2))); % Correlations outside of significance bounds
@@ -690,7 +693,10 @@ for h = H
 
     % (c)/(d) Cross-Correlogram Mean and Entropy
     nLags=24;
-    [XFC, Lags, Bounds] = crosscorr(ResMatch.MeanST((h + 1):end), ResMatch.LeftEntropyST((h + 1):end), 'NumLags', nLags);
+    % crosscorr returns NaN for every lag if any value is NaN (e.g. the
+    % NGPI/NOPI burn-in), so use the rows where both series are finite
+    [xA, xB] = finiteSpan(ResMatch.MeanST((h + 1):end), ResMatch.LeftEntropyST((h + 1):end));
+    [XFC, Lags, Bounds] = crosscorr(xA, xB, 'NumLags', nLags);
     % Determine significant/insignificant correlations
     ix = ((-nLags):nLags) + nLags + 1;
     ix_sig = ix((XFC >= Bounds(1)) | (XFC <= Bounds(2)));
@@ -1096,7 +1102,10 @@ for h = H
     %% Figure 14: Median, Interquartile Range, and 5 Percent Quantile
     % (a)/(b) Cross-Correlogram Mean and Q95 - Q05 range
     nLags = 24;
-    [XFC, Lags, Bounds] = crosscorr(ResMatch.MeanST((h + 1):end), ResMatch.RangeST((h + 1):end), 'NumLags', nLags);
+    % crosscorr returns NaN for every lag if any value is NaN (e.g. the
+    % NGPI/NOPI burn-in), so use the rows where both series are finite
+    [xA, xB] = finiteSpan(ResMatch.MeanST((h + 1):end), ResMatch.RangeST((h + 1):end));
+    [XFC, Lags, Bounds] = crosscorr(xA, xB, 'NumLags', nLags);
     % Determine significant/insignificant correlations
     ix = ((-nLags):nLags) + nLags + 1;
     ix_sig = ix((XFC >= Bounds(1)) | (XFC <= Bounds(2))); % Correlations outside of significance bounds
@@ -1119,7 +1128,10 @@ for h = H
 
     % (c)/(d) Cross-Correlogram Mean and Entropy
     nLags=24;
-    [XFC, Lags, Bounds] = crosscorr(ResMatch.MeanST((h + 1):end), ResMatch.LeftEntropyST((h + 1):end), 'NumLags', nLags);
+    % crosscorr returns NaN for every lag if any value is NaN (e.g. the
+    % NGPI/NOPI burn-in), so use the rows where both series are finite
+    [xA, xB] = finiteSpan(ResMatch.MeanST((h + 1):end), ResMatch.LeftEntropyST((h + 1):end));
+    [XFC, Lags, Bounds] = crosscorr(xA, xB, 'NumLags', nLags);
     % Determine significant/insignificant correlations
     ix = ((-nLags):nLags) + nLags + 1;
     ix_sig = ix((XFC >= Bounds(1)) | (XFC <= Bounds(2)));
