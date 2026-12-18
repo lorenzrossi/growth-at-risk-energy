@@ -117,11 +117,13 @@ for jt = 1:size(YQ,1)
         
         % Compute left/right entropy and expected shortfall/longrise for
         % fitted distribution
-        Temp =  PST(jt,:) .* (YY < QST(jt,jq50));
-        LeftEntropyST(jt,:) = -sum((log(PSTunc) - log(PST(jt,:))) .* Temp * delta);
+        % Grid points where the fitted density underflows to 0 contribute
+        % 0 (0*log 0 = 0); without the mask they give 0*(-Inf) = NaN.
+        m = (YY < QST(jt,jq50)) & (PST(jt,:) > 0);
+        LeftEntropyST(jt,:) = -sum((log(PSTunc(m)) - log(PST(jt,m))) .* PST(jt,m) * delta);
         
-        Temp =  PST(jt,:) .* (YY > QST(jt,jq50));
-        RightEntropyST(jt,:) = -sum((log(PSTunc) - log(PST(jt,:))) .* Temp * delta);
+        m = (YY > QST(jt,jq50)) & (PST(jt,:) > 0);
+        RightEntropyST(jt,:) = -sum((log(PSTunc(m)) - log(PST(jt,m))) .* PST(jt,m) * delta);
         
         % ES_alpha = (1/alpha) * integral_0^alpha Q(p) dp, midpoint rule with
         % step delta1 (the old right-endpoint sum skipped (0, delta1) and was
