@@ -20,7 +20,9 @@ cfg <- list(root = normalizePath("."),
 
 set.seed(cfg$seed)
 source(file.path(cfg$root, "scripts", "00_read_data.R"))
+source(file.path(cfg$root, "R", "utils.R"))
 source(file.path(cfg$root, "R", "quantile_reg.R"))
+source(file.path(cfg$root, "R", "skewt_fit.R"))
 
 dl <- readRDS(file.path(cfg$root, "data", "prepared.rds"))
 
@@ -46,6 +48,10 @@ results <- c(results,
 results <- c(results,
   check("max(NGPI) aggregate (100*log scale)",
         max(d$NGPI, na.rm = TRUE), 37.49, 0.5))
+
+results <- c(results,
+  check("NGPI burn-in: first 12 months are NA (not 0)",
+        sum(is.na(d$NGPI[1:12])), 12, 0))
 
 ## 3. Aggregate Q5 NGPI coefficient at h = 1 and h = 12 ----------------------
 okn <- stats::complete.cases(d$Diff_IP, d$NGPI)
@@ -85,6 +91,48 @@ res_avg <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),
 results <- c(results,
   check("Averaged target == point target at h = 1 (Q05 NGPI)",
         res_avg[["1"]]$coef["NGPI", which.min(abs(cfg$taus - 0.05))], b_h1, 1e-6))
+
+## 6. Analytical skew-t moments vs numerical integration --------------------
+xg <- seq(-400, 400, length.out = 2000001); dx <- xg[2] - xg[1]
+fg <- sn::dst(xg, xi = 0.5, omega = 1.2, alpha = -2, nu = 7)
+m1 <- sum(xg * fg) * dx; v <- sum((xg - m1)^2 * fg) * dx
+ku <- sum((xg - m1)^4 * fg) * dx / v^2
+results <- c(results,
+  check("Skew-t analytical kurtosis vs numerical (nu = 7)",
+        skewt_moments(0.5, 1.2, -2, 7)[["kurtosis"]], ku, 1e-3),
+  check("Skew-t kurtosis undefined for nu = 4 (NA)",
+        as.numeric(is.na(skewt_moments(0, 1, -1, 4)[["kurtosis"]])), 1, 0))
+
+## 6b. Skew-t round trip on all 19 quantiles, and Kelley skewness ---------
+q_true <- sn::qst(cfg$taus, xi = -0.5, omega = 2, alpha = -3, nu = 6)
+ft <- fit_skewt_quantiles(q_true, cfg$taus)
+m2 <- step2_match(matrix(q_true, 1), q_true, cfg$taus, verbose = FALSE)
+qa <- sn::qst(c(.05, .25, .5, .75, .95), xi = -0.5, omega = 2, alpha = -3, nu = 6)
+results <- c(results,
+  check("Skew-t round trip on all 19 quantiles: nu recovered", ft$nu, 6, 0),
+  check("Kelley skewness (Q95+Q05-2Q50)/(Q95-Q05) of the fit",
+        m2$quantile_measures[1, "kelley"],
+        (qa[5] + qa[1] - 2 * qa[3]) / (qa[5] - qa[1]), 1e-3))
+
+## 7. Ex-2020: drop every (t, t+h) pair touching 2020, no splicing ---------
+yr <- as.integer(format(d$Time[okn], "%Y"))
+res_ex <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),
+                    horizons = c(1, 12), taus = cfg$taus,
+                    include_lag_y = TRUE, target = "point",
+                    var_names = c("Intercept", "NGPI", "Diff_IP_lag"),
+                    exclude = yr == 2020)
+results <- c(results,
+  check("Ex-2020 pairs at h = 12 (216 pairs - 24 touching 2020)",
+        res_ex[["12"]]$n, 192, 0))
+
+## 8. COVID dummy (Mar-Jun 2020 on the target date), same as MATLAB/Python --
+res_d <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),
+                   horizons = 1, taus = cfg$taus, include_lag_y = TRUE,
+                   target = "average", target_dummy = covid_dummy(d$Time[okn]),
+                   var_names = c("Intercept", "NGPI", "Diff_IP_lag"))
+results <- c(results,
+  check("Q05 NGPI, h = 1, with COVID dummy (MATLAB: -0.055)",
+        res_d[["1"]]$coef["NGPI", which.min(abs(cfg$taus - 0.05))], -0.055, 1e-3))
 
 cat(sprintf("\n%d of %d checks passed.\n", sum(results), length(results)))
 if (!all(results)) stop("Validation failed -- inspect the FAIL lines above.")

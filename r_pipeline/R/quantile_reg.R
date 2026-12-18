@@ -18,6 +18,19 @@
 #' @param n_boot   bootstrap replications (0 = none)
 #' @param block_length NULL -> max(12, h) per horizon
 #' @param var_names names for the X columns (for output labelling)
+#' @param exclude  NULL or logical vector (length of y) of dates to leave out,
+#'   e.g. calendar 2020. A (conditioning t, target t+h) pair is dropped when
+#'   any date it uses is excluded: t and t+h for the point target, t and
+#'   t+1..t+h for the average target. Pass the FULL series with `exclude`
+#'   rather than deleting rows first: deleting rows and then shifting by h
+#'   would pair Dec-2019 regressors with 2021 outcomes.
+#' @param target_dummy NULL or logical vector (length of y) of calendar months
+#'   to absorb with a dummy, e.g. covid_dummy(time) for Mar-Jun 2020. For each
+#'   (t, t+h) pair the regressor is 1 if the target uses a flagged month (t+h
+#'   for the point target, any of t+1..t+h for the average target), as in
+#'   targetDummy.m. It is the last coefficient ("COVID_dummy"). Fitted
+#'   quantiles yq set it to 0 (ex-ante quantiles). A bootstrap resample
+#'   without flagged months drops the column for that draw (NA).
 #' @return list with one element per horizon: coef (k x ntau), se (k x ntau),
 #'   ols (k), ols_se (k), yq (T x ntau fitted quantiles, aligned so row t is
 #'   the fitted quantile of the target dated t; first h rows NA), boot
@@ -27,7 +40,7 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
                       include_lag_y = TRUE,
                       target = c("point", "average"),
                       n_boot = 0, block_length = NULL,
-                      var_names = NULL) {
+                      var_names = NULL, exclude = NULL, target_dummy = NULL) {
   target <- match.arg(target)
   stopifnot(requireNamespace("quantreg", quietly = TRUE))
   n <- length(y)
@@ -43,7 +56,13 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
     var_names <- c("Intercept", xn, if (include_lag_y) "y_lag")
   }
   colnames(Z) <- var_names
-  k <- ncol(Z)
+  use_dummy <- !is.null(target_dummy)
+  if (use_dummy) {
+    dmy <- as.logical(target_dummy)
+    stopifnot(length(dmy) == n)
+    var_names <- c(var_names, "COVID_dummy")
+  }
+  k <- ncol(Z) + use_dummy
 
   make_target <- function(yv, h) {
     if (target == "point") {
@@ -65,8 +84,25 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
     # align: target dated t+h regressed on Z at t
     yh <- yt[(h + 1):n]
     Zh <- Z[1:(n - h), , drop = FALSE]
+    Zfit <- Zh
+    if (use_dummy) {
+      dh <- if (target == "point") dmy[(h + 1):n] else
+        vapply(1:(n - h), function(t) any(dmy[(t + 1):(t + h)]), logical(1))
+      Zh <- cbind(Zh, COVID_dummy = as.numeric(dh))
+      Zfit <- cbind(Zfit, COVID_dummy = 0)
+    }
     ok <- stats::complete.cases(yh, Zh)
-    yh <- yh[ok]; Zh <- Zh[ok, , drop = FALSE]
+    if (!is.null(exclude)) {
+      ex <- as.logical(exclude)
+      stopifnot(length(ex) == n)
+      bad <- if (target == "point") {
+        ex[1:(n - h)] | ex[(h + 1):n]
+      } else {
+        vapply(1:(n - h), function(t) any(ex[t:(t + h)]), logical(1))
+      }
+      ok <- ok & !bad
+    }
+    yh <- yh[ok]; Zh <- Zh[ok, , drop = FALSE]; Zfit <- Zfit[ok, , drop = FALSE]
     nh <- length(yh)
 
     coef <- matrix(NA_real_, k, length(taus),
@@ -78,7 +114,7 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
     # fitted quantiles aligned to target date (row t = fitted for date t)
     yq <- matrix(NA_real_, n, length(taus))
     target_rows <- ((h + 1):n)[ok]
-    yq[target_rows, ] <- Zh %*% coef
+    yq[target_rows, ] <- Zfit %*% coef      # dummy (if any) set to 0
 
     # moving-block bootstrap
     se <- matrix(NA_real_, k, length(taus), dimnames = dimnames(coef))
@@ -91,11 +127,13 @@ qr_direct <- function(y, X = NULL, horizons = 1:12,
       for (b in seq_len(n_boot)) {
         idx <- block_boot_idx(nh, bl)
         Zb <- Zh[idx, , drop = FALSE]; yb <- yh[idx]
+        keep <- colSums(Zb != 0) > 0; keep[1] <- TRUE   # dummy absent from resample
         for (j in seq_along(taus)) {
-          cb <- tryCatch(fit_one(yb, Zb, taus[j]), error = function(e) rep(NA_real_, k))
-          boot[b, , j] <- cb
+          cb <- tryCatch(fit_one(yb, Zb[, keep, drop = FALSE], taus[j]),
+                         error = function(e) rep(NA_real_, sum(keep)))
+          boot[b, keep, j] <- cb
         }
-        boot_ols[b, ] <- stats::lm.fit(Zb, yb)$coefficients
+        boot_ols[b, keep] <- stats::lm.fit(Zb[, keep, drop = FALSE], yb)$coefficients
       }
       se[] <- apply(boot, c(2, 3), stats::sd, na.rm = TRUE)
       ols_se <- apply(boot_ols, 2, stats::sd, na.rm = TRUE)

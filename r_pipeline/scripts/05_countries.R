@@ -6,8 +6,8 @@ source(file.path(cfg$root, "R", "quantile_reg.R"))
 source(file.path(cfg$root, "R", "plots.R"))
 
 dl <- readRDS(file.path(cfg$root, "data", "prepared.rds"))
-fig_dir <- file.path(cfg$root, "output", "fig_countries")
-tab_dir <- file.path(cfg$root, "output", "tab_countries")
+fig_dir <- file.path(cfg$root, paste0("output", spec_tag(cfg)), "fig_countries")
+tab_dir <- file.path(cfg$root, paste0("output", spec_tag(cfg)), "tab_countries")
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(tab_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -33,14 +33,15 @@ for (geo in countries) {
 
     for (sp in specs) {
       if (!sp$var %in% names(d)) next
-      ok <- stats::complete.cases(d$Diff_IP, d[[sp$var]])
-      y <- d$Diff_IP[ok]; x <- d[[sp$var]][ok]
+      area <- c(Germany = "DE", France = "FR", Italy = "IT")[[geo]]
+      si <- spec_inputs(d, sp$var, cfg, area)
+      y <- si$y; x <- si$x
 
-      res <- qr_direct(y, matrix(x, dimnames = list(NULL, sp$var)),
+      res <- qr_direct(y, si$X,
                        horizons = cfg$horizons, taus = cfg$taus,
                        include_lag_y = TRUE, target = "point",
-                       n_boot = cfg$n_boot,
-                       var_names = c("Intercept", sp$var, "Diff_IP_lag"))
+                       n_boot = cfg$n_boot, target_dummy = si$dummy,
+                       var_names = c("Intercept", si$names, "Diff_IP_lag"))
 
       tab <- add_stars(coef_table(res, sp$var))
       utils::write.csv(tab, file.path(tab_dir,

@@ -1,19 +1,26 @@
 # utils.R -- shared utilities for the GaR project (R port)
 # Replaces: netIncrease.m, blockBootIdx.m, printpdf.m
 
-#' Hamilton (2003) net price increase on the 100*log scale.
-#' Single canonical construction for both NGPI and NOPI.
+#' Hamilton net price increase on the 100*log scale:
+#' NI[t] = max(0, p[t] - max(p[t-n_months], ..., p[t-1])), p = 100*log(P),
+#' i.e. the percentage by which the current price exceeds its maximum over
+#' the previous n_months months (12 as in Hamilton, 1996; Hamilton, 2003,
+#' uses 36). Single canonical construction for both NGPI and NOPI, identical
+#' to netIncrease.m in the MATLAB code.
 #'
 #' @param P numeric vector of PRICE LEVELS (not logs, not differences)
-#' @param n_months trailing window (default 12)
-#' @return numeric vector, zero for the first n_months observations
+#' @param n_months look-back window (default 12)
+#' @return numeric vector, NA for the first n_months observations (no
+#'   complete look-back window), so they drop out of estimation instead of
+#'   entering as artificial zeros
 net_increase <- function(P, n_months = 12L) {
   if (any(P <= 0, na.rm = TRUE)) stop("P must contain strictly positive price levels.")
   logP <- 100 * log(P)
   n <- length(logP)
-  NI <- numeric(n)
+  # first n_months values have no complete look-back window: NA, not 0
+  NI <- rep(NA_real_, n)
   for (t in (n_months + 1L):n) {
-    NI[t] <- max(0, logP[t] - max(logP[(t - n_months):(t - 1L)]))
+    NI[t] <- max(0, logP[t] - max(logP[(t - n_months):(t - 1L)], na.rm = TRUE))
   }
   NI
 }
@@ -56,4 +63,43 @@ save_pdf <- function(plot, filename, width = 8, height = 5.5) {
 #' Restrict a data.frame with a Time column to Jan 2004 -- Dec 2023
 subsample_window <- function(df, from = "2004-01-01", to = "2023-12-31") {
   df[df$Time >= as.Date(from) & df$Time <= as.Date(to), , drop = FALSE]
+}
+
+#' Indicator of the COVID months (default Mar-Jun 2020); same as covidDummy.m.
+#' Pass it to qr_direct(..., target_dummy = ).
+covid_dummy <- function(time, first = "2020-03", last = "2020-06") {
+  ym <- format(as.Date(time), "%Y-%m")
+  ym >= first & ym <= last
+}
+
+#' ECB CISS (monthly average of CISS.D.<area>.Z0Z.4F.EC.SS_CIN.IDX) from
+#' DataCISS.csv aligned to `time` by year-month; same as loadCISS.m.
+load_ciss <- function(time, path, area = "EA") {
+  c <- utils::read.csv(path)
+  key <- c$year * 12 + c$month
+  t <- as.POSIXlt(as.Date(time))
+  want <- (t$year + 1900) * 12 + (t$mon + 1)
+  out <- c[[area]][match(want, key)]
+  if (anyNA(out)) stop(sprintf("no CISS value for %d month(s)", sum(is.na(out))))
+  out
+}
+
+#' Suffix for output/cache folders of the current specification.
+spec_tag <- function(cfg) {
+  paste0(if (isFALSE(cfg$use_covid_dummy)) "_noDUM" else "",
+         if (isTRUE(cfg$use_ciss)) "_CISS" else "")
+}
+
+#' Regression inputs of one spec: y, the energy variable x, the regressor
+#' matrix X (x plus CISS in the robustness spec), the COVID target dummy and
+#' the dates. Main spec: IP lag + x + COVID dummy; robustness adds CISS.
+spec_inputs <- function(d, var, cfg, area = "EA") {
+  ok <- stats::complete.cases(d$Diff_IP, d[[var]])
+  y <- d$Diff_IP[ok]; x <- d[[var]][ok]; tm <- d$Time[ok]
+  X <- matrix(x, dimnames = list(NULL, var))
+  if (isTRUE(cfg$use_ciss)) {
+    X <- cbind(X, CISS = load_ciss(tm, file.path(cfg$root, cfg$files$ciss), area))
+  }
+  dmy <- if (isFALSE(cfg$use_covid_dummy)) NULL else covid_dummy(tm)
+  list(y = y, x = x, X = X, names = colnames(X), dummy = dmy, time = tm)
 }

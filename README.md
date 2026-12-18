@@ -15,12 +15,40 @@ country level (Germany, Italy, France), over 2004–2023 monthly data.
 ```
 r_pipeline/        R implementation      (quantreg + sn + ggplot2)
 python_pipeline/   Python implementation (statsmodels + scipy + matplotlib)
+matlab/            original MATLAB code (codice_ipgas); see matlab/README.md
 ```
+
+Each implementation has one entry point that runs everything for the main
+and the CISS robustness specification: `Rscript run_all.R`,
+`python run_all.py`, and `RunAllSpecs.m` in MATLAB.
 
 The two pipelines are functionally equivalent and share the same input CSVs
 (bundled in each `input/` folder) and the same conventions:
 
-- one canonical NGPI/NOPI construction (100·log scale, `net_increase`);
+- one canonical NGPI/NOPI construction, identical to `netIncrease.m` in the
+  MATLAB code: p = 100·log(P) of the price level, then Hamilton's net
+  increase NI_t = max(0, p_t − max(p_{t−1}, …, p_{t−12})). The first 12
+  months have no complete look-back window and are missing (not 0), so
+  2004 drops out of every NGPI/NOPI regression;
+- specification: the main model is IP lag + energy variable + a COVID
+  dummy for Mar–Jun 2020; the robustness model adds the ECB CISS (euro area
+  for EU27 data, own country for DE/FR/IT; `input/DataCISS.csv`, monthly
+  averages of `CISS.D.<area>.Z0Z.4F.EC.SS_CIN.IDX`). Switch with
+  `use_covid_dummy` / `use_ciss` in the config; outputs go to
+  `output<tag>/`. The dummy enters each (t, t+h) pair on the target window
+  (1 if the target uses a flagged month) and fitted quantiles set it to 0,
+  identical to `covidDummy.m` / `targetDummy.m` in the MATLAB code;
+- ex-2020 robustness keeps the calendar intact and drops every (t, t+h)
+  pair that touches 2020 (`exclude =` in `qr_direct`), instead of deleting
+  the 2020 rows and splicing Dec-2019 regressors onto 2021 outcomes;
+- the skew-t is matched to all 19 estimated quantiles (5…95) by least
+  squares, with ν on the integer grid 2…20 (a floor is available only as a
+  robustness check);
+- the distribution is described by quantile-based measures that exist for
+  any ν: GaR, ES and Longrise (midpoint rule, step 0.001), the Q95 − Q05
+  range, Kelley skewness (Q95 + Q05 − 2·Q50)/(Q95 − Q05), tail weight
+  (Q95 − Q05)/(Q75 − Q25) and the ABG relative entropy. Moments come from the
+  analytical cumulants and are kept for reference only (missing when ν ≤ k);
 - direct-projection quantile regressions at horizons 1–12, τ = 0.05…0.95,
   with either the single-month target (coefficient figures) or the
   Adrian-et-al. h-month-average target (density/GaR results);
@@ -38,7 +66,7 @@ Python (validated end-to-end):
 ```sh
 cd python_pipeline
 pip install -r requirements.txt
-python validate_core.py     # must print 8/8 PASS
+python validate_core.py     # must print 14/14 PASS
 python run_all.py
 ```
 

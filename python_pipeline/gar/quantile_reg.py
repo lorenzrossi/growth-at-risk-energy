@@ -26,7 +26,8 @@ def qr_direct(y, X=None, horizons=range(1, 13),
               taus=np.arange(0.05, 0.951, 0.05),
               include_lag_y: bool = True, target: str = "point",
               n_boot: int = 0, block_length: int | None = None,
-              var_names=None, seed: int | None = None) -> dict:
+              var_names=None, seed: int | None = None,
+              exclude=None, target_dummy=None) -> dict:
     """For each horizon h, regress the target at t+h on conditioning
     variables at t.
 
@@ -37,6 +38,22 @@ def qr_direct(y, X=None, horizons=range(1, 13),
                  "var_names", "target"}} where coef/se are (k x ntau) frames
     and yq is a (T x ntau) array of fitted quantiles aligned so row t is the
     fitted quantile of the target dated t (first h rows NaN).
+
+    exclude : optional boolean array (length T) of dates to leave out, e.g.
+        calendar 2020. A (conditioning t, target t+h) pair is dropped when any
+        date it uses is excluded: t and t+h for the point target, t and
+        t+1..t+h for the average target. Pass the FULL series with
+        ``exclude`` rather than deleting rows first: deleting rows and then
+        shifting by h would pair Dec-2019 regressors with 2021 outcomes.
+
+    target_dummy : optional boolean array (length T) of calendar months to
+        absorb with a dummy, e.g. Mar-Jun 2020 (``covid_dummy``). For each
+        (t, t+h) pair the regressor is 1 if the target uses a flagged month
+        (t+h for the point target, any of t+1..t+h for the average target),
+        as in targetDummy.m. It is the LAST coefficient ("COVID_dummy").
+        Fitted quantiles ``yq`` set it to 0 (ex-ante quantiles: the dummy is
+        not known at date t). A bootstrap resample without flagged months
+        drops the column for that draw (NaN), as rqSafe.m does.
     """
     assert target in ("point", "average")
     rng = np.random.default_rng(seed)
@@ -59,15 +76,37 @@ def qr_direct(y, X=None, horizons=range(1, 13),
     if var_names is not None:
         names = list(var_names)
     Z = np.column_stack(cols)
-    k = Z.shape[1]
+    use_dummy = target_dummy is not None
+    if use_dummy:
+        dmy = np.asarray(target_dummy, dtype=bool)
+        if len(dmy) != n:
+            raise ValueError("target_dummy must have the length of y")
+        names = list(names) + ["COVID_dummy"]
+    k = Z.shape[1] + int(use_dummy)
 
     out = {}
     for h in horizons:
         yt = y if target == "point" else trailing_mean(y, h)
         yh = yt[h:]
         Zh = Z[:-h]
+        Zfit = Zh
+        if use_dummy:
+            if target == "point":
+                dh = dmy[h:]
+            else:
+                dh = np.lib.stride_tricks.sliding_window_view(dmy, h + 1)[:, 1:].any(axis=1)
+            Zh = np.column_stack([Zh, dh.astype(float)])
+            Zfit = np.column_stack([Zfit, np.zeros(len(dh))])
         ok = np.isfinite(yh) & np.all(np.isfinite(Zh), axis=1)
-        yh_f, Zh_f = yh[ok], Zh[ok]
+        if exclude is not None:
+            ex = np.asarray(exclude, dtype=bool)
+            if target == "point":
+                bad = ex[:-h] | ex[h:]
+            else:
+                win = np.lib.stride_tricks.sliding_window_view(ex, h + 1)
+                bad = win.any(axis=1)           # rows t..t+h
+            ok &= ~bad
+        yh_f, Zh_f, Zfit_f = yh[ok], Zh[ok], Zfit[ok]
         nh = len(yh_f)
 
         coef = np.column_stack([_fit_qr(yh_f, Zh_f, t) for t in taus])
@@ -75,7 +114,7 @@ def qr_direct(y, X=None, horizons=range(1, 13),
 
         yq = np.full((n, len(taus)), np.nan)
         target_rows = np.arange(h, n)[ok]
-        yq[target_rows] = Zh_f @ coef
+        yq[target_rows] = Zfit_f @ coef     # dummy (if any) set to 0
 
         se = np.full_like(coef, np.nan)
         boot = None
@@ -84,9 +123,12 @@ def qr_direct(y, X=None, horizons=range(1, 13),
             boot = np.full((n_boot, k, len(taus)), np.nan)
             for b in range(n_boot):
                 idx = block_boot_idx(nh, bl, rng)
+                Zb, yb = Zh_f[idx], yh_f[idx]
+                keep = np.any(Zb != 0, axis=0)
+                keep[0] = True            # dummy absent from this resample
                 for j, t in enumerate(taus):
                     try:
-                        boot[b, :, j] = _fit_qr(yh_f[idx], Zh_f[idx], t)
+                        boot[b, keep, j] = _fit_qr(yb, Zb[:, keep], t)
                     except Exception:
                         pass
             se = np.nanstd(boot, axis=0)

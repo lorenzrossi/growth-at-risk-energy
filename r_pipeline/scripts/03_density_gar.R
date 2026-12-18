@@ -13,8 +13,8 @@ source(file.path(cfg$root, "R", "skewt_fit.R"))
 source(file.path(cfg$root, "R", "plots.R"))
 
 dl <- readRDS(file.path(cfg$root, "data", "prepared.rds"))
-fig_dir <- file.path(cfg$root, "output", "fig_density")
-cache_dir <- file.path(cfg$root, "data", "cache")
+fig_dir <- file.path(cfg$root, paste0("output", spec_tag(cfg)), "fig_density")
+cache_dir <- file.path(cfg$root, "data", paste0("cache", spec_tag(cfg)))
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(cache_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -35,22 +35,29 @@ for (ds in names(datasets)) {
   for (sp_name in names(specs)) {
     sp <- specs[[sp_name]]
     if (!sp$var %in% names(d)) next
-    ok <- stats::complete.cases(d$Diff_IP, d[[sp$var]])
-    y <- d$Diff_IP[ok]; x <- d[[sp$var]][ok]; tm <- d$Time[ok]
+    si <- spec_inputs(d, sp$var, cfg)
+    y <- si$y; x <- si$x; tm <- si$time
 
-    res_main <- qr_direct(y, matrix(x, dimnames = list(NULL, sp$var)),
+    res_main <- qr_direct(y, si$X,
                           horizons = cfg$horizons_density, taus = cfg$taus,
                           include_lag_y = TRUE, target = "average",
-                          var_names = c("Intercept", sp$var, "Diff_IP_lag"))
-    res_ip   <- qr_direct(y, NULL, horizons = cfg$horizons_density,
+                          target_dummy = si$dummy,
+                          var_names = c("Intercept", si$names, "Diff_IP_lag"))
+    # benchmark without the energy variable (keeps CISS if used)
+    Xi <- if (ncol(si$X) > 1) si$X[, -1, drop = FALSE] else NULL
+    res_ip   <- qr_direct(y, Xi, horizons = cfg$horizons_density,
                           taus = cfg$taus, include_lag_y = TRUE,
-                          target = "average")
+                          target = "average", target_dummy = si$dummy)
 
     for (h in cfg$horizons_density) {
       cache <- file.path(cache_dir, sprintf("match_%s_%s_H%d.rds", sp_name, ds, h))
+      m <- NULL
       if (file.exists(cache) && cfg$use_cache) {
         m <- readRDS(cache)
-      } else {
+        # caches from before the quantile-based measures are recomputed
+        if (is.null(m$full$quantile_measures)) m <- NULL
+      }
+      if (is.null(m)) {
         r  <- res_main[[as.character(h)]]
         ri <- res_ip[[as.character(h)]]
         yq_unc <- stats::quantile(trailing_mean(y, h), cfg$taus, na.rm = TRUE)
@@ -87,7 +94,11 @@ for (ds in names(datasets)) {
       utils::write.csv(
         data.frame(Time = tm, GaR05 = m$full$gar,
                    ES = m$full$shortfall, Longrise = m$full$longrise,
-                   skew = m$full$moments[, "skewness"]),
+                   Median = m$full$quantile_measures[, "median"],
+                   Range_Q95_Q05 = m$full$quantile_measures[, "range"],
+                   KelleySkewness = m$full$quantile_measures[, "kelley"],
+                   TailWeight = m$full$quantile_measures[, "tail_weight"],
+                   nu = m$full$par[, "df"]),
         file.path(fig_dir, sprintf("GaR_%s_%s_H%d.csv", sp_name, ds, h)),
         row.names = FALSE)
 

@@ -44,9 +44,10 @@ R_port/
 ## Run
 
 ```sh
-cd R_port
+cd r_pipeline
 Rscript validate_core.R   # ~1 min: checks the port reproduces known numbers
-Rscript run_all.R         # full pipeline -> output/
+Rscript run_all.R         # main + CISS specs -> output/, output_CISS/
+Rscript run_all.R main    # one spec only (main | ciss | nodum)
 ```
 
 Adjust in `run_all.R`: input paths, `horizons_density` (default c(1,3,6,12);
@@ -80,22 +81,31 @@ IP and price levels — precomputed columns in the CSVs (including the corrupted
   Both are supported by the same engine; state in the text which is used where.
 - **Inference.** Moving-block bootstrap, block length max(12, h), n_boot
   replications; SEs are bootstrap SDs, bands ±1 SE (68%) and ±1.96 SE (95%).
-- **NGPI/NOPI.** `net_increase(P)` on price levels, internally 100·log —
-  everywhere, no exceptions.
-- **Skew-t.** `fit_skewt_quantiles` matches the 7 quantiles
-  (5/10/25/50/75/90/95) by L-BFGS-B over (ξ, ω, α), profiling over integer
+- **NGPI/NOPI.** `net_increase(P)` on price levels: p = 100·log(P), then
+  Hamilton's net increase over the previous 12 months — everywhere, no
+  exceptions. The first 12 values are `NA` (no complete look-back window).
+- **Ex-2020.** `qr_direct(..., exclude = year == 2020)` drops the (t, t+h)
+  pairs that touch 2020 on the full calendar (no splicing across the gap).
+- **Shape measures.** `step2_match()$quantile_measures`: median, Q95 − Q05
+  range, IQR, Kelley skewness, tail weight; these are what to report.
+  `skewt_moments()` (analytical, `NA` when ν ≤ k) is kept for reference.
+  ES/Longrise use the midpoint rule.
+- **Skew-t.** `fit_skewt_quantiles` matches all 19 quantiles
+  (5, 10, …, 95) by L-BFGS-B over (ξ, ω, α), profiling over integer
   ν ∈ 2…20; crossed quantiles are rearranged and counted (`n_crossed`).
 - **Caches.** `data/cache/match_<SPEC>_<DATASET>_H<h>.rds` — unique per
   spec/dataset/horizon; the MATLAB filename-collision bug cannot recur.
 
 ## Status / testing
 
-Written and reviewed offline (R could not be installed in the sandbox used to
-prepare this port — no root, CRAN blocked). The algorithms were validated
-numerically against the project CSVs in Python during the code review;
-`validate_core.R` re-runs those exact checks in R (correlations, NGPI
-construction, aggregate Q05 NGPI coefficients at h = 1/12, Germany energy Q95
-at h = 12, point-vs-average equivalence at h = 1). **Run `validate_core.R`
+`validate_core.R` passes 13/13 checks under R 4 with quantreg and sn
+(correlations, NGPI construction and 12-month NA burn-in, aggregate Q05 NGPI
+coefficients at h = 1/12, Germany energy Q95 at h = 12, point-vs-average
+equivalence at h = 1, analytical skew-t kurtosis vs numerical integration,
+NA moments for ν ≤ 4, skew-t round trip on 19 quantiles, Kelley skewness,
+ex-2020 pair count). Stages 00–02 and 04 also ran end
+to end with reduced settings; stage 03 (skew-t fits) is slow and was only
+tested on a few rows. **Run `validate_core.R`
 first**; if all checks pass, the numerical core is confirmed on your machine.
 Expect to touch small things on first `run_all.R` (typos, a ggplot warning) —
 the structure is sound but it has not executed end-to-end.
