@@ -15,7 +15,12 @@ country level (Germany, Italy, France), over 2004–2023 monthly data.
 ```
 r_pipeline/        R implementation      (quantreg + sn + ggplot2)
 python_pipeline/   Python implementation (statsmodels + scipy + matplotlib)
+matlab/            original MATLAB code (codice_ipgas); see matlab/README.md
 ```
+
+Each implementation has one entry point that runs everything for the main
+and the CISS robustness specification: `Rscript run_all.R`,
+`python run_all.py`, and `RunAllSpecs.m` in MATLAB.
 
 The two pipelines are functionally equivalent and share the same input CSVs
 (bundled in each `input/` folder) and the same conventions:

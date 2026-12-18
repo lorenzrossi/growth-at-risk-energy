@@ -1,5 +1,6 @@
 # generated outputs and caches
 **/output/
+**/output_*/
 **/data/
 **/*.pdf
 !docs/**/*.pdf
@@ -18,3 +19,12 @@ venv/
 # OS / editor
 .DS_Store
 Thumbs.db
+
+# MATLAB outputs, caches and local data (code only is tracked in matlab/)
+matlab/**/*.mat
+matlab/**/*.asv
+matlab/Fig*/
+matlab/Tab*/
+matlab/*Fig*/
+matlab/*Tab*/
+matlab/RunAllSpecs_log.txt
