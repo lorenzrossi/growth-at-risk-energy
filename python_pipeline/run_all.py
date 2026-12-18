@@ -14,7 +14,7 @@ import numpy as np
 import pandas as pd
 
 from gar import (build_datasets, qr_direct, coef_table, step2_match,
-                 exceedance_correl, trailing_mean)
+                 exceedance_correl, trailing_mean, covid_dummy, load_ciss)
 from gar.plots import (plot_coef_by_horizon, plot_coef_by_quantile,
                        plot_qr_scatter, plot_fan, plot_es_longrise,
                        plot_inverse_cdf, plot_exceedance)
@@ -27,7 +27,13 @@ CFG = {
         "brent": ROOT / "input" / "DataOIL.csv",
         "panel": ROOT / "input" / "country_sector.csv",
         "eu_sectors": {"energy": ROOT / "input" / "EU27_MIG_energy.csv"},
+        "ciss": ROOT / "input" / "DataCISS.csv",   # ECB CISS, monthly averages
     },
+    # Specification (Dec 2026). Main: IP lag + energy variable + COVID dummy
+    # (Mar-Jun 2020, on the target date). Robustness: use_ciss = True adds
+    # the ECB CISS (euro area for EU27 data, own country for DE/FR/IT).
+    "use_covid_dummy": True,
+    "use_ciss": False,
     "horizons": list(range(1, 13)),
     "horizons_density": [1, 3, 6, 12],   # extend to 1..12 for the final run
     "taus": np.round(np.arange(0.05, 0.951, 0.05), 4),
@@ -35,8 +41,9 @@ CFG = {
     "use_cache": True,
     "seed": 123,
 }
-OUT = ROOT / "output"
-CACHE = ROOT / "data" / "cache"
+TAG = ("" if CFG["use_covid_dummy"] else "_noDUM") + ("_CISS" if CFG["use_ciss"] else "")
+OUT = ROOT / ("output" + TAG)
+CACHE = ROOT / "data" / ("cache" + TAG)
 SPECS = [("Diff_GP", "Nat. Gas Price Change"), ("NGPI", "NGPI"),
          ("Diff_BP", "Brent Price Change"), ("NOPI", "NOPI")]
 
@@ -45,6 +52,21 @@ def clean_xy(d: pd.DataFrame, var: str):
     ok = d["Diff_IP"].notna() & d[var].notna()
     return (d.loc[ok, "Diff_IP"].to_numpy(), d.loc[ok, var].to_numpy(),
             d.loc[ok, "Time"].to_numpy())
+
+
+def spec_inputs(d, var, area="EA"):
+    """y, the energy variable x, the regressor matrix X (x plus CISS in the
+    robustness spec), its names, the COVID target dummy and the dates."""
+    ok = d["Diff_IP"].notna() & d[var].notna()
+    y = d.loc[ok, "Diff_IP"].to_numpy()
+    x = d.loc[ok, var].to_numpy()
+    tm = d.loc[ok, "Time"].to_numpy()
+    X, names = x[:, None], [var]
+    if CFG["use_ciss"]:
+        X = np.column_stack([x, load_ciss(tm, CFG["files"]["ciss"], area)])
+        names = [var, "CISS"]
+    dmy = covid_dummy(tm) if CFG["use_covid_dummy"] else None
+    return y, x, X, names, dmy, tm
 
 
 def stage_01_exceedance(dl):
@@ -85,11 +107,12 @@ def stage_02_exploratory(dl):
         for var, label in SPECS:
             if var not in d.columns:
                 continue
-            y, x, _ = clean_xy(d, var)
-            res = qr_direct(y, x, horizons=CFG["horizons"], taus=CFG["taus"],
+            y, x, X, xn, dmy, _ = spec_inputs(d, var)
+            res = qr_direct(y, X, horizons=CFG["horizons"], taus=CFG["taus"],
                             include_lag_y=True, target="point",
                             n_boot=CFG["n_boot"], seed=CFG["seed"],
-                            var_names=["Intercept", var, "Diff_IP_lag"])
+                            var_names=["Intercept", *xn, "Diff_IP_lag"],
+                            target_dummy=dmy)
             coef_table(res, var).to_csv(tab / f"{ds}_{var}_coefs.csv",
                                         index=False)
             for tau in (0.05, 0.95):
@@ -115,14 +138,16 @@ def stage_03_density(dl):
         for var, label in SPECS:
             if var not in d.columns:
                 continue
-            y, x, tm = clean_xy(d, var)
-            res_m = qr_direct(y, x, horizons=CFG["horizons_density"],
+            y, x, X, xn, dmy, tm = spec_inputs(d, var)
+            res_m = qr_direct(y, X, horizons=CFG["horizons_density"],
                               taus=CFG["taus"], include_lag_y=True,
-                              target="average",
-                              var_names=["Intercept", var, "Diff_IP_lag"])
-            res_i = qr_direct(y, None, horizons=CFG["horizons_density"],
+                              target="average", target_dummy=dmy,
+                              var_names=["Intercept", *xn, "Diff_IP_lag"])
+            # benchmark without the energy variable (keeps CISS if used)
+            Xi = X[:, 1:] if X.shape[1] > 1 else None
+            res_i = qr_direct(y, Xi, horizons=CFG["horizons_density"],
                               taus=CFG["taus"], include_lag_y=True,
-                              target="average")
+                              target="average", target_dummy=dmy)
             for h in CFG["horizons_density"]:
                 cache = CACHE / f"match_{var}_{ds}_H{h}.pkl"
                 m = None
@@ -230,12 +255,13 @@ def stage_05_countries(dl):
             for var, label in SPECS:
                 if var not in d.columns:
                     continue
-                y, x, _ = clean_xy(d, var)
-                res = qr_direct(y, x, horizons=CFG["horizons"],
+                area = {"Germany": "DE", "France": "FR", "Italy": "IT"}[geo]
+                y, x, X, xn, dmy, _ = spec_inputs(d, var, area)
+                res = qr_direct(y, X, horizons=CFG["horizons"],
                                 taus=CFG["taus"], include_lag_y=True,
                                 target="point", n_boot=CFG["n_boot"],
-                                seed=CFG["seed"],
-                                var_names=["Intercept", var, "Diff_IP_lag"])
+                                seed=CFG["seed"], target_dummy=dmy,
+                                var_names=["Intercept", *xn, "Diff_IP_lag"])
                 coef_table(res, var).to_csv(
                     tab / f"{geo}_{sec_label}_{var}_coefs.csv", index=False)
                 for tau in (0.05, 0.95):

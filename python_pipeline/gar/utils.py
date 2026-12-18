@@ -72,3 +72,25 @@ def subsample_window(df: pd.DataFrame, start: str = "2004-01-01",
                      end: str = "2023-12-31") -> pd.DataFrame:
     m = (df["Time"] >= pd.Timestamp(start)) & (df["Time"] <= pd.Timestamp(end))
     return df.loc[m].reset_index(drop=True)
+
+
+def covid_dummy(time, first="2020-03", last="2020-06") -> np.ndarray:
+    """Boolean indicator of the COVID months (default Mar-Jun 2020), same as
+    covidDummy.m. Pass it to ``qr_direct(..., target_dummy=...)``."""
+    p = pd.DatetimeIndex(pd.to_datetime(time)).to_period("M")
+    return np.asarray((p >= pd.Period(first, "M")) & (p <= pd.Period(last, "M")))
+
+
+def load_ciss(time, path, area: str = "EA") -> np.ndarray:
+    """ECB CISS (monthly average of CISS.D.<area>.Z0Z.4F.EC.SS_CIN.IDX) from
+    DataCISS.csv, aligned to ``time`` by year-month; same as loadCISS.m.
+    Raises if a month of the sample has no value."""
+    c = pd.read_csv(path)
+    key = c["year"] * 12 + c["month"]
+    t = pd.DatetimeIndex(pd.to_datetime(time))
+    want = t.year * 12 + t.month
+    s = pd.Series(c[area].to_numpy(), index=key.to_numpy())
+    out = s.reindex(want).to_numpy(dtype=float)
+    if np.isnan(out).any():
+        raise ValueError(f"no CISS value for {int(np.isnan(out).sum())} month(s)")
+    return out

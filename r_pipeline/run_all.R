@@ -15,8 +15,16 @@ cfg <- list(
     panel     = "input/country_sector.csv",  # Time, nace_r2, geo, IP, GAS_PRICE, BRENT_PRICE
     eu_sectors = list(                       # optional EU27 sector CSVs
       energy = "input/EU27_MIG_energy.csv"   # Time, IP, GAS_PRICE
-    )
+    ),
+    ciss = "input/DataCISS.csv"              # ECB CISS, monthly averages
   ),
+
+  # --- specification (Dec 2026) ----------------------------------------------
+  # main: IP lag + energy variable + COVID dummy (Mar-Jun 2020, target date)
+  # robustness: use_ciss = TRUE adds the ECB CISS (euro area for EU27 data,
+  # own country for DE/FR/IT). Outputs go to output<tag>/, data/cache<tag>/.
+  use_covid_dummy = TRUE,
+  use_ciss = FALSE,
 
   # --- estimation settings ---------------------------------------------------
   horizons = 1:12,          # coefficient figures

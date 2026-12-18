@@ -20,6 +20,7 @@ cfg <- list(root = normalizePath("."),
 
 set.seed(cfg$seed)
 source(file.path(cfg$root, "scripts", "00_read_data.R"))
+source(file.path(cfg$root, "R", "utils.R"))
 source(file.path(cfg$root, "R", "quantile_reg.R"))
 source(file.path(cfg$root, "R", "skewt_fit.R"))
 
@@ -123,6 +124,15 @@ res_ex <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),
 results <- c(results,
   check("Ex-2020 pairs at h = 12 (216 pairs - 24 touching 2020)",
         res_ex[["12"]]$n, 192, 0))
+
+## 8. COVID dummy (Mar-Jun 2020 on the target date), same as MATLAB/Python --
+res_d <- qr_direct(y, matrix(x, dimnames = list(NULL, "NGPI")),
+                   horizons = 1, taus = cfg$taus, include_lag_y = TRUE,
+                   target = "average", target_dummy = covid_dummy(d$Time[okn]),
+                   var_names = c("Intercept", "NGPI", "Diff_IP_lag"))
+results <- c(results,
+  check("Q05 NGPI, h = 1, with COVID dummy (MATLAB: -0.055)",
+        res_d[["1"]]$coef["NGPI", which.min(abs(cfg$taus - 0.05))], -0.055, 1e-3))
 
 cat(sprintf("\n%d of %d checks passed.\n", sum(results), length(results)))
 if (!all(results)) stop("Validation failed -- inspect the FAIL lines above.")

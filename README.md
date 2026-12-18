@@ -25,6 +25,14 @@ The two pipelines are functionally equivalent and share the same input CSVs
   increase NI_t = max(0, p_t − max(p_{t−1}, …, p_{t−12})). The first 12
   months have no complete look-back window and are missing (not 0), so
   2004 drops out of every NGPI/NOPI regression;
+- specification: the main model is IP lag + energy variable + a COVID
+  dummy for Mar–Jun 2020; the robustness model adds the ECB CISS (euro area
+  for EU27 data, own country for DE/FR/IT; `input/DataCISS.csv`, monthly
+  averages of `CISS.D.<area>.Z0Z.4F.EC.SS_CIN.IDX`). Switch with
+  `use_covid_dummy` / `use_ciss` in the config; outputs go to
+  `output<tag>/`. The dummy enters each (t, t+h) pair on the target window
+  (1 if the target uses a flagged month) and fitted quantiles set it to 0,
+  identical to `covidDummy.m` / `targetDummy.m` in the MATLAB code;
 - ex-2020 robustness keeps the calendar intact and drops every (t, t+h)
   pair that touches 2020 (`exclude =` in `qr_direct`), instead of deleting
   the 2020 rows and splicing Dec-2019 regressors onto 2021 outcomes;

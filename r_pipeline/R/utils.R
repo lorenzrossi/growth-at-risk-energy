@@ -64,3 +64,42 @@ save_pdf <- function(plot, filename, width = 8, height = 5.5) {
 subsample_window <- function(df, from = "2004-01-01", to = "2023-12-31") {
   df[df$Time >= as.Date(from) & df$Time <= as.Date(to), , drop = FALSE]
 }
+
+#' Indicator of the COVID months (default Mar-Jun 2020); same as covidDummy.m.
+#' Pass it to qr_direct(..., target_dummy = ).
+covid_dummy <- function(time, first = "2020-03", last = "2020-06") {
+  ym <- format(as.Date(time), "%Y-%m")
+  ym >= first & ym <= last
+}
+
+#' ECB CISS (monthly average of CISS.D.<area>.Z0Z.4F.EC.SS_CIN.IDX) from
+#' DataCISS.csv aligned to `time` by year-month; same as loadCISS.m.
+load_ciss <- function(time, path, area = "EA") {
+  c <- utils::read.csv(path)
+  key <- c$year * 12 + c$month
+  t <- as.POSIXlt(as.Date(time))
+  want <- (t$year + 1900) * 12 + (t$mon + 1)
+  out <- c[[area]][match(want, key)]
+  if (anyNA(out)) stop(sprintf("no CISS value for %d month(s)", sum(is.na(out))))
+  out
+}
+
+#' Suffix for output/cache folders of the current specification.
+spec_tag <- function(cfg) {
+  paste0(if (isFALSE(cfg$use_covid_dummy)) "_noDUM" else "",
+         if (isTRUE(cfg$use_ciss)) "_CISS" else "")
+}
+
+#' Regression inputs of one spec: y, the energy variable x, the regressor
+#' matrix X (x plus CISS in the robustness spec), the COVID target dummy and
+#' the dates. Main spec: IP lag + x + COVID dummy; robustness adds CISS.
+spec_inputs <- function(d, var, cfg, area = "EA") {
+  ok <- stats::complete.cases(d$Diff_IP, d[[var]])
+  y <- d$Diff_IP[ok]; x <- d[[var]][ok]; tm <- d$Time[ok]
+  X <- matrix(x, dimnames = list(NULL, var))
+  if (isTRUE(cfg$use_ciss)) {
+    X <- cbind(X, CISS = load_ciss(tm, file.path(cfg$root, cfg$files$ciss), area))
+  }
+  dmy <- if (isFALSE(cfg$use_covid_dummy)) NULL else covid_dummy(tm)
+  list(y = y, x = x, X = X, names = colnames(X), dummy = dmy, time = tm)
+}

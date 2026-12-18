@@ -12,7 +12,7 @@ from pathlib import Path
 import numpy as np
 
 from gar import (build_datasets, qr_direct, fit_skewt_quantiles, skewt_ppf,
-                 skewt_pdf, skewt_moments, step2_match)
+                 skewt_pdf, skewt_moments, step2_match, covid_dummy)
 
 ROOT = Path(__file__).resolve().parent
 FILES = {
@@ -122,6 +122,14 @@ def main():
                        exclude=yr == 2020)
     check("Ex-2020 pairs at h = 12 (216 pairs - 24 touching 2020)",
           float(res_ex[12]["n"]), 192.0, 0.0)
+
+    # 9. COVID dummy (Mar-Jun 2020 on the target date), same as MATLAB/R
+    tm = d.loc[okn, "Time"].to_numpy()
+    res_d = qr_direct(y, x, horizons=[1], taus=TAUS, include_lag_y=True,
+                      target="average", var_names=["Intercept", "NGPI", "lag"],
+                      target_dummy=covid_dummy(tm))
+    check("Q05 NGPI, h = 1, with COVID dummy (MATLAB: -0.055)",
+          res_d[1]["coef"].loc["NGPI"].iloc[j05], -0.055, 1e-3)
 
     print(f"\n{sum(results)} of {len(results)} checks passed.")
     if not all(results):
