@@ -44,9 +44,10 @@ R_port/
 ## Run
 
 ```sh
-cd R_port
+cd r_pipeline
 Rscript validate_core.R   # ~1 min: checks the port reproduces known numbers
-Rscript run_all.R         # full pipeline -> output/
+Rscript run_all.R         # main + CISS specs -> output/, output_CISS/
+Rscript run_all.R main    # one spec only (main | ciss | nodum)
 ```
 
 Adjust in `run_all.R`: input paths, `horizons_density` (default c(1,3,6,12);

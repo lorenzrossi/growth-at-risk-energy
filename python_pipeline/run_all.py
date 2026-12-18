@@ -1,13 +1,30 @@
 #!/usr/bin/env python3
 """Master script for the GaR project (Python port).
 
-Runs the full pipeline from raw CSVs to figures with a fixed seed.
-Usage:  python run_all.py  (from the py_port folder)
+Runs the full pipeline from raw CSVs to figures with a fixed seed, for the
+main specification and the CISS robustness specification in one go.
+
+Usage (from the python_pipeline folder):
+    python run_all.py                    # both specs: main and ciss
+    python run_all.py --specs main       # main spec only
+    python run_all.py --specs main ciss nodum
+    python run_all.py --stages 02 03     # only some stages (00 always runs)
+
+Specs:  main  = IP lag + energy variable + COVID dummy        -> output/
+        ciss  = IP lag + energy variable + CISS + COVID dummy -> output_CISS/
+        nodum = IP lag + energy variable, no dummy            -> output_noDUM/
+Stage 01 (exceedance correlations) does not depend on the spec and runs once,
+into output/. A failing stage is reported and skipped; the summary at the end
+lists every stage, and the exit code is 1 if any failed.
 """
 
 from __future__ import annotations
 
+import argparse
 import pickle
+import sys
+import time
+import traceback
 from pathlib import Path
 
 import numpy as np
@@ -41,9 +58,20 @@ CFG = {
     "use_cache": True,
     "seed": 123,
 }
-TAG = ("" if CFG["use_covid_dummy"] else "_noDUM") + ("_CISS" if CFG["use_ciss"] else "")
-OUT = ROOT / ("output" + TAG)
-CACHE = ROOT / "data" / ("cache" + TAG)
+# named specifications: (use_covid_dummy, use_ciss)
+SPEC_SETS = {"main": (True, False), "ciss": (True, True), "nodum": (False, False)}
+
+
+def set_spec(use_covid_dummy: bool, use_ciss: bool) -> None:
+    """Switch the specification; output and cache folders follow its tag."""
+    global TAG, OUT, CACHE
+    CFG["use_covid_dummy"], CFG["use_ciss"] = use_covid_dummy, use_ciss
+    TAG = ("" if use_covid_dummy else "_noDUM") + ("_CISS" if use_ciss else "")
+    OUT = ROOT / ("output" + TAG)
+    CACHE = ROOT / "data" / ("cache" + TAG)
+
+
+set_spec(CFG["use_covid_dummy"], CFG["use_ciss"])
 SPECS = [("Diff_GP", "Nat. Gas Price Change"), ("NGPI", "NGPI"),
          ("Diff_BP", "Brent Price Change"), ("NOPI", "NOPI")]
 
@@ -70,7 +98,8 @@ def spec_inputs(d, var, area="EA"):
 
 
 def stage_01_exceedance(dl):
-    fig = OUT / "fig_exceedance"; tab = OUT / "tab_exceedance"
+    # spec-independent: always written to output/
+    fig = ROOT / "output" / "fig_exceedance"; tab = ROOT / "output" / "tab_exceedance"
     tab.mkdir(parents=True, exist_ok=True)
     pairs = [("aggregate", "Diff_GP", "EU27_IP_vs_Gas"),
              ("aggregate", "Diff_BP", "EU27_IP_vs_Oil")]
@@ -209,15 +238,20 @@ def stage_04_subsample(dl):
             for mn, (mask, excl) in masks.items():
                 dd = d.loc[mask].reset_index(drop=True)
                 ok = (dd["Diff_IP"].notna() & dd[var].notna()).to_numpy()
-                y, x, _ = clean_xy(dd, var)
+                # same regressors as the spec (CISS in the robustness spec)
+                y, x, X, xn, dmy, _ = spec_inputs(dd, var)
                 # ex-2020: keep the calendar intact and drop the (t, t+h)
                 # pairs that touch 2020, so no pair spans the gap
                 ex = None if excl is None else np.asarray(excl)[mask][ok]
-                res = qr_direct(y, x, horizons=CFG["horizons"],
+                # the COVID dummy only enters the full sample: pre-2020 has no
+                # flagged month and ex-2020 already drops those pairs
+                if mn != "full":
+                    dmy = None
+                res = qr_direct(y, X, horizons=CFG["horizons"],
                                 taus=CFG["taus"], include_lag_y=True,
                                 target="point", n_boot=CFG["n_boot"],
-                                seed=CFG["seed"], exclude=ex,
-                                var_names=["Intercept", var, "Diff_IP_lag"])
+                                seed=CFG["seed"], exclude=ex, target_dummy=dmy,
+                                var_names=["Intercept", *xn, "Diff_IP_lag"])
                 t = coef_table(res, var); t["sample"] = mn
                 tabs.append(t)
             tab_all = pd.concat(tabs, ignore_index=True)
@@ -272,25 +306,59 @@ def stage_05_countries(dl):
                 print(f"05: {geo} / {sec_label} / {var} done")
 
 
-def main():
+STAGES = {"01": "exceedance correlations",
+          "02": "exploratory quantile regressions",
+          "03": "skew-t densities / GaR",
+          "04": "subsample comparison",
+          "05": "country analysis"}
+
+
+def run_stage(code, dl, summary, spec):
+    fn = {"01": stage_01_exceedance, "02": stage_02_exploratory,
+          "03": stage_03_density, "04": stage_04_subsample,
+          "05": stage_05_countries}[code]
+    print(f"=== {code}: {STAGES[code]} [spec {spec}] ===")
+    np.random.seed(CFG["seed"])
+    t0 = time.time()
+    try:
+        fn(dl)
+        summary.append((spec, code, "OK", time.time() - t0, ""))
+    except Exception as err:   # log, skip, carry on with the next stage
+        traceback.print_exc()
+        summary.append((spec, code, "FAIL", time.time() - t0, str(err)))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("--specs", nargs="+", default=["main", "ciss"],
+                    choices=sorted(SPEC_SETS))
+    ap.add_argument("--stages", nargs="+", default=sorted(STAGES),
+                    choices=sorted(STAGES))
+    args = ap.parse_args(argv)
+
     np.random.seed(CFG["seed"])
     print("=== 00: data construction ===")
     dl = build_datasets(CFG["files"])
     (ROOT / "data").mkdir(exist_ok=True)
     print(f"    {len(dl)} datasets: {', '.join(sorted(dl))}")
 
-    print("=== 01: exceedance correlations ===")
-    stage_01_exceedance(dl)
-    print("=== 02: exploratory quantile regressions ===")
-    stage_02_exploratory(dl)
-    print("=== 03: skew-t densities / GaR ===")
-    stage_03_density(dl)
-    print("=== 04: subsample comparison ===")
-    stage_04_subsample(dl)
-    print("=== 05: country analysis ===")
-    stage_05_countries(dl)
-    print("=== run_all complete: see output/ ===")
+    summary = []
+    t_all = time.time()
+    if "01" in args.stages:
+        run_stage("01", dl, summary, "-")
+    for spec in args.specs:
+        set_spec(*SPEC_SETS[spec])
+        for code in [c for c in sorted(STAGES) if c != "01" and c in args.stages]:
+            run_stage(code, dl, summary, spec)
+
+    print(f"\n=== Summary ({(time.time() - t_all) / 60:.1f} minutes) ===")
+    for spec, code, status, sec, msg in summary:
+        print(f"{status:4s}  {spec:6s} {code}  {sec / 60:6.1f} min  {msg}")
+    n_fail = sum(st == "FAIL" for _, _, st, _, _ in summary)
+    print(f"{n_fail} of {len(summary)} stage runs failed. "
+          f"Outputs: output/ (main), output_CISS/, output_noDUM/")
+    return 1 if n_fail else 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

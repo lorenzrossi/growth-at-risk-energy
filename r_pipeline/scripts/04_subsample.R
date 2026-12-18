@@ -7,8 +7,9 @@ source(file.path(cfg$root, "R", "quantile_reg.R"))
 source(file.path(cfg$root, "R", "plots.R"))
 
 dl <- readRDS(file.path(cfg$root, "data", "prepared.rds"))
-fig_dir <- file.path(cfg$root, "output", "fig_subsample")
-tab_dir <- file.path(cfg$root, "output", "tab_subsample")
+out_dir <- file.path(cfg$root, paste0("output", spec_tag(cfg)))
+fig_dir <- file.path(out_dir, "fig_subsample")
+tab_dir <- file.path(out_dir, "tab_subsample")
 dir.create(fig_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(tab_dir, recursive = TRUE, showWarnings = FALSE)
 
@@ -23,14 +24,19 @@ if ("EU27.energy" %in% names(dl)) datasets <- c(datasets, energy = "EU27.energy"
 # mask: rows kept (a contiguous sample); excl: dates whose (t, t+h) pairs are
 # dropped while the calendar stays intact (ex-2020). Deleting the 2020 rows
 # instead would splice Dec-2019 regressors onto 2021 outcomes.
-fit_sample <- function(d, var, mask, excl = NULL) {
-  ok <- stats::complete.cases(d$Diff_IP, d[[var]]) & mask
-  y <- d$Diff_IP[ok]; x <- d[[var]][ok]
-  qr_direct(y, matrix(x, dimnames = list(NULL, var)),
+# Regressors follow the spec (CISS in the robustness spec). The COVID dummy
+# only enters the full sample: pre-2020 has no flagged month and ex-2020
+# already drops the pairs that touch 2020.
+fit_sample <- function(d, var, mask, excl = NULL, use_dummy = FALSE) {
+  dd <- d[mask, , drop = FALSE]
+  ok <- stats::complete.cases(dd$Diff_IP, dd[[var]])
+  si <- spec_inputs(dd, var, cfg)
+  qr_direct(si$y, si$X,
             horizons = cfg$horizons, taus = cfg$taus,
             include_lag_y = TRUE, target = "point", n_boot = cfg$n_boot,
-            var_names = c("Intercept", var, "Diff_IP_lag"),
-            exclude = if (is.null(excl)) NULL else excl[ok])
+            var_names = c("Intercept", si$names, "Diff_IP_lag"),
+            exclude = if (is.null(excl)) NULL else excl[mask][ok],
+            target_dummy = if (use_dummy) si$dummy else NULL)
 }
 
 for (ds in names(datasets)) {
@@ -47,7 +53,8 @@ for (ds in names(datasets)) {
     if (!sp$var %in% names(d)) next
     tabs <- list()
     for (mn in names(masks)) {
-      res <- fit_sample(d, sp$var, masks[[mn]]$rows, masks[[mn]]$excl)
+      res <- fit_sample(d, sp$var, masks[[mn]]$rows, masks[[mn]]$excl,
+                        use_dummy = (mn == "full"))
       tt <- coef_table(res, sp$var); tt$sample <- mn
       tabs[[mn]] <- tt
     }

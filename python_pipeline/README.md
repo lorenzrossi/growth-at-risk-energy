@@ -45,8 +45,13 @@ py_port/
 
 ```sh
 python validate_core.py    # ~1 min, must print 14/14 PASS
-python run_all.py          # full pipeline -> output/
+python run_all.py                # main + CISS specs -> output/, output_CISS/
+python run_all.py --specs main   # one spec only (main | ciss | nodum)
+python run_all.py --stages 02 04 # only some stages
 ```
+
+A failing stage is logged and skipped; the run ends with an OK/FAIL summary
+per (spec, stage) and exits with status 1 if anything failed.
 
 The skew-t fitting (stage 03) is the slow step: roughly 1 minute per
 (spec × dataset × horizon × model). With the default
